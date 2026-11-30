@@ -1,6 +1,7 @@
 import { connect } from "react-redux";
 import ProfileMetricChart from "../../components/visualizations/ProfileMetricChart";
 import { selectChartLoading } from "../../reducers/chartSlice";
+import { resolveChartTitle } from "../../utils/chartTitle";
 
 function metricHasData(transformedData) {
   if (!transformedData?.length) return false;
@@ -11,15 +12,17 @@ function metricHasData(transformedData) {
 }
 
 const mapStateToProps = (state, props) => {
-  const { muni, chart, isSubregion, isRPAregion } = props;
+  const { muni, chart, isSubregion, isRPAregion, displayName } = props;
   const isLoading = selectChartLoading(state);
   const tables = Object.keys(chart.tables);
-  const statTitle = chart.title || "";
 
   const buildProps = (muniTables) => {
     const transformed = chart.transformer(muniTables, chart);
     const row = transformed[0] || {};
     const displayValue = row.displayValue != null ? String(row.displayValue) : "";
+    const tableKey = tables[0];
+    const sourceRow = muniTables[tableKey]?.[0];
+    const statTitle = resolveChartTitle(chart, { muni, displayName, tableRow: sourceRow });
     return {
       displayValue,
       hasData: metricHasData(transformed),
@@ -47,7 +50,7 @@ const mapStateToProps = (state, props) => {
     displayValue: "",
     hasData: false,
     isLoading,
-    title: statTitle,
+    title: resolveChartTitle(chart, { muni, displayName }),
   };
 };
 

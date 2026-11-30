@@ -108,3 +108,52 @@ export function sortKeys(values) {
     .map(d => d.z);
   return [...(new Set(sortedDups))];
 }
+
+export function fieldValue(row, column) {
+  if (!row || column == null) return undefined;
+  if (Object.prototype.hasOwnProperty.call(row, column)) return row[column];
+  const want = String(column).toLowerCase();
+  const hit = Object.keys(row).find((key) => key.toLowerCase() === want);
+  return hit != null ? row[hit] : undefined;
+}
+
+export function splitDelimitedValues(value, delimiter = ";") {
+  if (value == null || value === "") return [];
+  return String(value)
+    .split(delimiter)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+/** Count rows by a field. Multi-value cells (semicolon lists) increment each value. */
+export function countByField(rows, field, { delimiter = ";", unknownLabel = "Unknown", maxBars } = {}) {
+  const counts = new Map();
+  (rows || []).forEach((row) => {
+    const parts = splitDelimitedValues(fieldValue(row, field), delimiter);
+    const values = parts.length ? parts : [unknownLabel];
+    values.forEach((value) => {
+      counts.set(value, (counts.get(value) || 0) + 1);
+    });
+  });
+
+  const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  if (!maxBars || sorted.length <= maxBars) return sorted;
+
+  const head = sorted.slice(0, maxBars);
+  const otherCount = sorted.slice(maxBars).reduce((sum, [, n]) => sum + n, 0);
+  if (otherCount > 0) head.push(["Other", otherCount]);
+  return head;
+}
+
+/** Preserve transformer `xOrder` when GroupedBarChart sorts x-axis categories. */
+export function xAxisWithCountOrder(xAxis, data) {
+  const xRank = {};
+  (data || []).forEach((d) => {
+    if (d.xOrder != null && xRank[d.x] == null) xRank[d.x] = d.xOrder;
+  });
+  if (!Object.keys(xRank).length) return xAxis || { label: "" };
+  return {
+    ...(xAxis || { label: "" }),
+    sort: (a, b) => (xRank[a] ?? 0) - (xRank[b] ?? 0),
+  };
+}

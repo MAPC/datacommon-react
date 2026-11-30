@@ -1,5 +1,6 @@
 import { connect } from 'react-redux';
 import StackedBarChart from '../../components/visualizations/StackedBarChart';
+import { xAxisWithCountOrder } from '../../utils/charts';
 
 function valuesHaveData(transformedData) {
   if (!transformedData || !Array.isArray(transformedData) || transformedData.length === 0) {
@@ -11,6 +12,18 @@ function valuesHaveData(transformedData) {
   });
 }
 
+function mappedChartProps(tables, chart, extra) {
+  const data = chart.transformer(tables, chart);
+  return {
+    ...extra,
+    chart,
+    xAxis: xAxisWithCountOrder(chart.xAxis, data),
+    yAxis: chart.yAxis,
+    data,
+    hasData: valuesHaveData(data),
+  };
+}
+
 const mapStateToProps = (state, props) => {
   const { muni, chart, isSubregion, isRPAregion } = props;
   const tables = Object.keys(chart.tables);
@@ -19,37 +32,16 @@ const mapStateToProps = (state, props) => {
   if (isSubregion) {
     if (tables.every((table) => state.subregion.cache[table] && state.subregion.cache[table][muni])) {
       const subregionTables = tables.reduce((acc, table) => Object.assign(acc, { [table]: state.subregion.cache[table][muni] }), {});
-      return {
-        ...props,
-        xAxis: chart.xAxis,
-        yAxis: chart.yAxis,
-        data: chart.transformer(subregionTables, chart),
-        hasData: valuesHaveData(chart.transformer(subregionTables, chart)),
-      };
+      return mappedChartProps(subregionTables, chart, props);
     }
   } else if (isRPAregion) {
     if (tables.every((table) => state.rparegion.cache[table] && state.rparegion.cache[table][muni])) {
       const rpaTables = tables.reduce((acc, table) => Object.assign(acc, { [table]: state.rparegion.cache[table][muni] }), {});
-      return {
-        ...props,
-        xAxis: chart.xAxis,
-        yAxis: chart.yAxis,
-        data: chart.transformer(rpaTables, chart),
-        hasData: valuesHaveData(chart.transformer(rpaTables, chart)),
-      };
+      return mappedChartProps(rpaTables, chart, props);
     }
   } else if (tables.every((table) => state.chart.cache[table] && state.chart.cache[table][muni] && Array.isArray(state.chart.cache[table][muni]) && state.chart.cache[table][muni].length > 0)) {
     const muniTables = tables.reduce((acc, table) => Object.assign(acc, { [table]: state.chart.cache[table][muni] }), {});
-    const transformedData = chart.transformer(muniTables, chart);
-    const hasDataResult = valuesHaveData(transformedData);
-    return {
-      ...props,
-      chart: chart,
-      xAxis: chart.xAxis,
-      yAxis: chart.yAxis,
-      data: transformedData,
-      hasData: hasDataResult,
-    };
+    return mappedChartProps(muniTables, chart, props);
   }
 
   return {

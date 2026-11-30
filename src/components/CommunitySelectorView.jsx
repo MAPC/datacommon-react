@@ -183,7 +183,7 @@ const CommunitySelectorView = ({ muniLines, muniHighlight, muniFill, municipalit
       <p className="home-profile-includes__title">Every profile includes</p>
       <ul className="home-profile-includes__list">
         <li>
-          <AnimatedCount as="strong" end={9} duration={1000} />
+          <AnimatedCount as="strong" end={10} duration={1000} />
           <span>topics</span>
         </li>
         <li>

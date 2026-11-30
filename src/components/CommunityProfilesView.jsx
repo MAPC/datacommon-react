@@ -24,6 +24,8 @@ import MultiGaugeChart from "../containers/visualizations/MultiGaugeChart";
 import ProfileMetricChart from "../containers/visualizations/ProfileMetricChart";
 import TreeMap from "../containers/visualizations/TreeMap";
 import MunicipalFinanceOverridesMap from "./visualizations/MunicipalFinanceOverridesMap";
+import MhcInventoryMap from "./visualizations/MhcInventoryMap";
+import CulturalEntertainmentParcelsMap from "./visualizations/CulturalEntertainmentParcelsMap";
 import DownloadAllChartsButton from "./field/DownloadAllChartsButton";
 import DataTableModal from "./field/DataTableModal";
 import { store } from "../store";
@@ -156,7 +158,7 @@ const CommunityProfilesView = ({ name, municipalFeature, muniSlug }) => {
     });
 
   useEffect(() => {
-    setActiveTab(tab);
+    setActiveTab(tab || "demographics");
   }, [tab]);
 
   useEffect(() => {
@@ -728,6 +730,117 @@ const CommunityProfilesView = ({ name, municipalFeature, muniSlug }) => {
                   </div>
                 </div>
               )}
+            </Tab>
+            <Tab active={activeTab === "arts-culture"}>
+              <header className="print-header">
+                <h3>Arts &amp; Culture</h3>
+              </header>
+              <h3>Creative Enterprise</h3>
+              <div className="tab__row">
+                <ChartDetails
+                  chart={charts["arts-culture"].creative_employees}
+                  muni={muni}
+                  onViewData={handleShowModal}
+                  wrapperClassName="chart-wrapper--stat-tile"
+                >
+                  <ProfileMetricChart chart={charts["arts-culture"].creative_employees} muni={muni} />
+                </ChartDetails>
+                <ChartDetails
+                  chart={charts["arts-culture"].creative_employee_share}
+                  muni={muni}
+                  onViewData={handleShowModal}
+                  wrapperClassName="chart-wrapper--stat-tile"
+                >
+                  <ProfileMetricChart chart={charts["arts-culture"].creative_employee_share} muni={muni} />
+                </ChartDetails>
+              </div>
+              <div className="tab__row">
+                <ChartDetails chart={charts["arts-culture"].industry_share} muni={muni} onViewData={handleShowModal}>
+                  <StackedBarChart
+                    chart={charts["arts-culture"].industry_share}
+                    muni={muni}
+                    horizontal
+                    wrapLeftLabel
+                  />
+                </ChartDetails>
+                <ChartDetails
+                  chart={charts["arts-culture"].creative_core_employee_count}
+                  muni={muni}
+                  onViewData={handleShowModal}
+                >
+                  <LineChart chart={charts["arts-culture"].creative_core_employee_count} muni={muni} />
+                </ChartDetails>
+              </div>
+              {muniId != null ? (
+                <div className="tab__row tab__row--full-width-map">
+                  <CulturalEntertainmentParcelsMap
+                    key={`${muniSlug}-cultural-parcels`}
+                    muniId={muniId}
+                    municipalityName={name}
+                    defaultMunicipalFeature={municipalFeature}
+                  />
+                </div>
+              ) : null}
+              <h3>Massachusetts Historic Commission Inventory</h3>
+              <div className="tab__row">
+                <ChartDetails
+                  chart={charts["arts-culture"].mhc_inventory_points}
+                  muni={muni}
+                  displayName={name}
+                  onViewData={handleShowModal}
+                  wrapperClassName="chart-wrapper--stat-tile"
+                >
+                  <ProfileMetricChart
+                    chart={charts["arts-culture"].mhc_inventory_points}
+                    muni={muni}
+                    displayName={name}
+                  />
+                </ChartDetails>
+                <ChartDetails
+                  chart={charts["arts-culture"].mhc_inventory_areas}
+                  muni={muni}
+                  displayName={name}
+                  onViewData={handleShowModal}
+                  wrapperClassName="chart-wrapper--stat-tile"
+                >
+                  <ProfileMetricChart
+                    chart={charts["arts-culture"].mhc_inventory_areas}
+                    muni={muni}
+                    displayName={name}
+                  />
+                </ChartDetails>
+              </div>
+              <div className="tab__row">
+                <ChartDetails
+                  chart={charts["arts-culture"].mhc_inventory_point_counts}
+                  muni={muni}
+                  displayName={name}
+                  onViewData={handleShowModal}
+                >
+                  <StackedBarChart
+                    chart={charts["arts-culture"].mhc_inventory_point_counts}
+                    muni={muni}
+                    horizontal
+                  />
+                </ChartDetails>
+                <ChartDetails
+                  chart={charts["arts-culture"].mhc_inventory_point_type_pie}
+                  muni={muni}
+                  displayName={name}
+                  onViewData={handleShowModal}
+                >
+                  <PieChart chart={charts["arts-culture"].mhc_inventory_point_type_pie} muni={muni} />
+                </ChartDetails>
+              </div>
+              {activeTab === "arts-culture" ? (
+                <div className="tab__row tab__row--full-width-map">
+                  <MhcInventoryMap
+                    key={muniSlug}
+                    defaultMunicipalityName={name}
+                    defaultMunicipalFeature={municipalFeature}
+                  />
+                </div>
+              ) : null}
             </Tab>
           </div>
         </div>

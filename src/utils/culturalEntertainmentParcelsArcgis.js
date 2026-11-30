@@ -1,120 +1,81 @@
-export const MASS_LAND_PARCELS_FEATURE_SERVER =
-  "https://geo.mapc.org/server/rest/services/gisdata/Massachusetts_Land_Parcels/FeatureServer";
+import { townNameToProfileSlug } from "./mhcInventoryArcgis";
 
-export const CULTURAL_PARCELS_LAYER_ID = 0;
-
-const PAGE_SIZE = 2000;
-const PARALLEL_PAGE_CONCURRENCY = 5;
-
-const OUT_FIELDS = ["loc_id", "muni_id", "luc_l", "luc_des_l","year_built","site_adr_m"].join(",");
-
+export const PARCELS_GEOJSON_BASE =
+  "https://mapc-parcels-downloads.s3.amazonaws.com/latest";
 const geojsonCache = new Map();
 
 /**
- * 
- * @param {number} code
+ * @param {string} slug
+ * @returns {string[]}
  */
-function lucLClauseForCode(code) {
-  return `(MIN_LUCA LIKE '${code}%')`;
+export function parcelsGeojsonUrl(slug) {
+  return  `${PARCELS_GEOJSON_BASE}/${slug}_parcels.geojson`;
 }
 
 /**
- * LUC_L codes 360–369 (cultural / entertainment).
- * @param {number|string} muniId
+ * @param {string|number|null|undefined} minLuca
  */
-export function buildCulturalEntertainmentParcelsWhere(muniId) {
-  const id = Number(muniId);
-  if (!Number.isFinite(id)) return null;
-  const lucClauses = [];
+function isCulturalEntertainmentLandUseCode(minLuca) {
+  const raw = String(minLuca ?? "").trim();
+  if (!raw) return false;
   for (let code = 360; code <= 369; code += 1) {
-    lucClauses.push(lucLClauseForCode(code));
+    if (raw.startsWith(String(code))) return true;
   }
-  return `muni_id=${id} AND (${lucClauses.join(" OR ")})`;
+  return false;
 }
 
-async function queryParcelsPage(where, offset, recordCount) {
-  const search = new URLSearchParams({
-    where: where || "1=1",
-    outFields: OUT_FIELDS,
-    returnGeometry: "true",
-    outSR: "4326",
-    f: "geojson",
-    resultOffset: String(offset),
-    resultRecordCount: String(recordCount),
-  });
-  const url = `${MASS_LAND_PARCELS_FEATURE_SERVER}/${CULTURAL_PARCELS_LAYER_ID}/query?${search.toString()}`;
-  const res = await fetch(url);
-  if (!res.ok) {
-    throw new Error(`Parcel layer query HTTP ${res.status}`);
-  }
-  const fc = await res.json();
-  if (fc?.error) {
-    throw new Error(fc.error.message || "Parcel layer query failed");
-  }
-  const features = Array.isArray(fc.features) ? fc.features : [];
-  const exceeded = Boolean(fc.exceededTransferLimit ?? fc.properties?.exceededTransferLimit);
-  return { features, exceeded };
-}
-
-async function fetchParcelFeatureCount(where) {
-  const search = new URLSearchParams({
-    where: where || "1=1",
-    returnCountOnly: "true",
-    f: "json",
-  });
-  const url = `${MASS_LAND_PARCELS_FEATURE_SERVER}/${CULTURAL_PARCELS_LAYER_ID}/query?${search.toString()}`;
-  const res = await fetch(url);
-  if (!res.ok) {
-    throw new Error(`Parcel count query HTTP ${res.status}`);
-  }
-  const json = await res.json();
-  if (json?.error) {
-    throw new Error(json.error.message || "Parcel count query failed");
-  }
-  const count = Number(json.count);
-  return Number.isFinite(count) ? count : 0;
-}
 
 /**
- * @param {number|string} muniId
+ * @param {string} slug
  * @returns {Promise<import('geojson').FeatureCollection>}
  */
-export async function fetchCulturalEntertainmentParcels(muniId) {
-  const where = buildCulturalEntertainmentParcelsWhere(muniId);
-  if (!where) {
+async function fetchMunicipalityParcelsGeojson(slug) {
+  const url = parcelsGeojsonUrl(slug);
+
+  const res = await fetch(url);
+  if (res.ok) {
+    const fc = await res.json();
+    return fc;
+  }
+  throw new Error(`Parcel GeoJSON HTTP ${res.status} (${url})`);
+}
+ 
+/**
+ * Cultural / entertainment parcels (LUC 360–369) from municipality GeoJSON on S3.
+ * @param {string} municipalityName
+ * @returns {Promise<import('geojson').FeatureCollection>}
+ */
+export async function fetchCulturalEntertainmentParcels(municipalityName) {
+  const slug = townNameToProfileSlug(municipalityName);
+  if (!slug) {
     return { type: "FeatureCollection", features: [] };
   }
 
-  const cacheKey = where;
-  if (geojsonCache.has(cacheKey)) {
-    return geojsonCache.get(cacheKey);
+  if (geojsonCache.has(slug)) {
+    return geojsonCache.get(slug);
   }
 
   const pending = (async () => {
-    const first = await queryParcelsPage(where, 0, PAGE_SIZE);
-    const features = [...first.features];
-
-    if (first.exceeded && first.features.length > 0) {
-      const totalCount = await fetchParcelFeatureCount(where);
-      const offsets = [];
-      for (let offset = PAGE_SIZE; offset < totalCount; offset += PAGE_SIZE) {
-        offsets.push(offset);
-      }
-      for (let i = 0; i < offsets.length; i += PARALLEL_PAGE_CONCURRENCY) {
-        const slice = offsets.slice(i, i + PARALLEL_PAGE_CONCURRENCY);
-        const pages = await Promise.all(slice.map((offset) => queryParcelsPage(where, offset, PAGE_SIZE)));
-        pages.forEach((page) => features.push(...page.features));
-      }
-    }
+    const municipalityFc = await fetchMunicipalityParcelsGeojson(slug);
+    const features = (municipalityFc.features || [])
+      .filter((feature) => {
+        const landUseCode = feature.properties.MIN_LUCA;
+        return isCulturalEntertainmentLandUseCode(landUseCode);
+      })
+      .map((feature) => ({
+        type: "Feature",
+        geometry: feature.geometry,
+        properties: feature.properties,
+      }));
 
     return { type: "FeatureCollection", features };
   })();
 
-  geojsonCache.set(cacheKey, pending);
+  geojsonCache.set(slug, pending);
   try {
     return await pending;
   } catch (err) {
-    geojsonCache.delete(cacheKey);
+    geojsonCache.delete(slug);
     throw err;
   }
 }

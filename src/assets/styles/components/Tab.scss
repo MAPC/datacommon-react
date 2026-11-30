@@ -125,8 +125,296 @@
         color: #64748b;
       }
 
+      > .mhc-inventory-map {
+        flex: 1 1 100%;
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
+      }
+
+      .mhc-inventory-map__layout {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+        align-items: stretch;
+        width: 100%;
+        min-width: 0;
+      }
+
+      .mhc-inventory-map__map-wrap {
+        position: relative;
+        flex: 1 1 280px;
+        min-width: 0;
+        min-height: 400px;
+      }
+
+      .mhc-inventory-map__canvas {
+        width: 100%;
+        height: 400px;
+        border: 1px solid rgba(0, 0, 0, 0.12);
+        border-radius: 4px;
+        background: #f8fafc;
+      }
+
+      .mhc-inventory-map__map-wrap .mapboxgl-ctrl-top-right {
+        top: 10px;
+        right: 10px;
+      }
+
+      .mhc-inventory-map__map-controls {
+        position: absolute;
+        top: 94px;
+        right: 10px;
+        left: auto;
+        z-index: 2;
+        pointer-events: none;
+
+        > * {
+          pointer-events: auto;
+        }
+      }
+
+      .mhc-inventory-map__layer-toggles {
+        position: relative;
+      }
+
+      .mhc-inventory-map__layer-toggles-header {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 36px;
+        height: 36px;
+        padding: 0;
+        border: 1px solid rgba(0, 0, 0, 0.15);
+        border-radius: 4px;
+        background: #fff;
+        color: #333;
+        cursor: pointer;
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+        left: -8px !important;
+      }
+
+      .mhc-inventory-map__layer-toggles.is-open .mhc-inventory-map__layer-toggles-header {
+        border-bottom-left-radius: 0;
+        border-bottom-right-radius: 0;
+        
+      }
+
+      .mhc-inventory-map__layer-toggles-icon {
+        width: 22px;
+        height: 22px;
+      }
+
+      .mhc-inventory-map__layer-toggles-list {
+        position: absolute;
+        top: 100%;
+        right: 0;
+        left: auto;
+        min-width: 200px;
+        padding: 0.5rem 0.65rem;
+        border: 1px solid rgba(0, 0, 0, 0.15);
+        border-top: none;
+        border-radius: 0 0 4px 4px;
+        background: #fff;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+      }
+
+      .mhc-inventory-map__layer-toggle {
+        display: flex;
+        align-items: center;
+        gap: 0.4rem;
+        margin: 0.25rem 0;
+        font-size: 0.8125rem;
+        cursor: pointer;
+
+        &--disabled {
+          opacity: 0.55;
+          pointer-events: none;
+        }
+      }
+
+      .mhc-inventory-map__loading-mask {
+        position: absolute;
+        inset: 0;
+        z-index: 5;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 16px;
+        text-align: center;
+        background: rgba(255, 255, 255, 0.82);
+        border-radius: 4px;
+        color: #4a4a4a;
+        font-size: 0.75rem;
+        pointer-events: none;
+      }
+
+      .mhc-inventory-map__loading-title {
+        font-weight: 600;
+        font-size: 0.875rem;
+        color: #333;
+      }
+
+      .mhc-inventory-map__loading-info {
+        max-width: 18rem;
+        line-height: 1.4;
+        color: #64748b;
+      }
+
+      .mhc-inventory-map__sidebar {
+        flex: 0 1 280px;
+        min-width: 220px;
+        max-width: 340px;
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        padding: 0.85rem 1rem;
+        border: 1px solid rgba(0, 0, 0, 0.12);
+        border-radius: 4px;
+        background: #f8fafc;
+        font-family: skolar-sans-latin, Helvetica, sans-serif;
+        line-height: 1.45;
+        color: #333;
+      }
+
+      .mhc-inventory-map__sidebar-body {
+        flex: 1 1 auto;
+      }
+
+      .mhc-inventory-map__field-label {
+        display: block;
+        margin: 0 0 0.35rem;
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .mhc-inventory-map__muni-select {
+        width: 100%;
+        margin-bottom: 0.85rem;
+        font-size: 13px;
+      }
+
+      .mhc-inventory-map__layer-fieldset {
+        margin: 0 0 0.85rem;
+        padding: 0;
+        border: none;
+      }
+
+      .mhc-inventory-map__layer-row {
+        display: flex;
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.65rem 1.1rem;
+      }
+
+      .mhc-inventory-map__layer-options {
+        display: flex;
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.65rem 1.1rem;
+      }
+
+      .mhc-inventory-map__radio {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        margin: 0;
+        font-size: 13px;
+        cursor: pointer;
+      }
+
+      .mhc-inventory-map__count {
+        margin: 0;
+        font-size: 0.75rem;
+        white-space: nowrap;
+      }
+
+      .mhc-inventory-map__sidebar-title {
+        display: block;
+        margin-bottom: 0.5rem;
+        font-size: 15px;
+        color: #1f4e46;
+      }
+
+      .mhc-inventory-map__sidebar-fields {
+        margin: 0;
+      }
+
+      .mhc-inventory-map__sidebar-row {
+        margin: 0 0 0.5rem;
+
+        dt {
+          margin: 0;
+          font-size: 13px;
+          font-weight: 600;
+        }
+
+        dd {
+          margin: 0;
+          font-size: 13px;
+        }
+      }
+
+      .mhc-inventory-map__sidebar-link {
+        display: inline-block;
+        margin-top: 0.5rem;
+        font-size: 12px;
+        color: #287ccb;
+      }
+
+      .mhc-inventory-map__sidebar-empty {
+        margin: 0.5rem 0 0;
+        font-size: 0.8125rem;
+        line-height: 1.4;
+        color: #64748b;
+      }
+
+      .mhc-inventory-map__legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.65rem 1.1rem;
+        margin-top: 0.75rem;
+        font-size: 0.75rem;
+        color: #4a4a4a;
+      }
+
+      .mhc-inventory-map__source {
+        margin-top: 0.65rem;
+        font-size: 0.75rem;
+        color: #64748b;
+      }
+
+      .mhc-inventory-map__legend-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+      }
+
+      .mhc-inventory-map__legend-icon {
+        width: 12px;
+        height: 12px;
+      }
+
+      .mhc-inventory-map__legend-swatch {
+        display: inline-block;
+        width: 14px;
+        height: 14px;
+        border: 1px solid rgba(0, 0, 0, 0.2);
+        border-radius: 2px;
+      }
+
       @media (max-width: 720px) {
         .municipal-finance-overrides-map__sidebar {
+          flex: 1 1 100%;
+          max-width: none;
+        }
+
+        .mhc-inventory-map__sidebar {
           flex: 1 1 100%;
           max-width: none;
         }

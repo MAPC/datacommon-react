@@ -25,6 +25,9 @@ const tabs = [{
 }, {
   value: 'transportation',
   label: 'Transportation',
+}, {
+  value: 'arts-culture',
+  label: 'Arts & Culture',
 }];
 
 export default tabs;

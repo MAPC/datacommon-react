@@ -287,6 +287,21 @@ const BINARY_TRUE_TOKENS = new Set(["1", "true", "t", "yes", "y"]);
 const BINARY_FALSE_TOKENS = new Set(["0", "false", "f", "no", "n"]);
 const CATEGORICAL_UNIQUE_MAX = 16;
 const CATEGORICAL_COLORS = schemeById(DEFAULT_MAP_COLOR_SCHEME).categorical;
+
+const DATAKEYS_MUNI_TABLE = "_datakeys_muni_all";
+/** Text fields allowed as choropleth categories on Data Keys (dataset 444). */
+const DATAKEYS_STRING_MAP_COLUMNS = new Set([
+  "rpa_name",
+  "rpa_acr",
+  "region",
+  "subrg_nm",
+  "subrg_acr",
+]);
+
+export function isDatakeysStringMapColumn(column, tableName = "") {
+  if (String(tableName || "").trim().toLowerCase() !== DATAKEYS_MUNI_TABLE) return false;
+  return DATAKEYS_STRING_MAP_COLUMNS.has(String(column?.name || "").toLowerCase());
+}
 const BINARY_YES_COLOR = "#2CA25F";
 /** Darker than NO_DATA_COLOR so “No” / “not provided” towns are not confused with missing data. */
 const BINARY_NO_COLOR = "#737373";
@@ -366,8 +381,11 @@ function looksLikeCategoryColumn(column) {
  * Categorical = a few coded classes (including flags with 0/1/2).
  * Pass the whole column, not a filtered extra-dimension slice.
  */
-export function getMapVariableKind(column, values = []) {
+export function getMapVariableKind(column, values = [], tableName = "") {
   const unique = uniquePresentValues(values);
+  if (isDatakeysStringMapColumn(column, tableName)) {
+    if (unique.length >= 2 && unique.length <= CATEGORICAL_UNIQUE_MAX) return "categorical";
+  }
   if (isBinaryCategoryValues(unique, column)) return "binary";
   const numericUnique = unique.filter((value) => Number.isFinite(Number(value)));
   if (numericUnique.length > CATEGORICAL_UNIQUE_MAX) return "quantitative";
@@ -375,6 +393,26 @@ export function getMapVariableKind(column, values = []) {
     return "categorical";
   }
   return "quantitative";
+}
+
+/**
+ * Value stored per geography for choropleth join (number or category key).
+ * @param {*} raw
+ * @param {"quantitative"|"categorical"|"binary"} [valueKind]
+ */
+export function mapChoroplethValue(raw, valueKind = "quantitative") {
+  if (raw == null || raw === "") return null;
+  if (valueKind === "categorical" || valueKind === "binary") {
+    const key = categoryKey(raw);
+    return key === "" ? null : key;
+  }
+  return toNumber(raw);
+}
+
+function choroplethValueIsPresent(value, valueKind = "quantitative") {
+  if (value == null || value === "") return false;
+  if (valueKind === "categorical" || valueKind === "binary") return true;
+  return Number.isFinite(value);
 }
 
 function parseCodedCategoryLabelsFromText(text) {
@@ -670,7 +708,21 @@ export function getColumnHeaderLabel(columnKeys = [], columnName) {
  * Columns that can draw a choropleth
  * Uses all table columns
  */
-export function getMappableColumns(columnKeys = [], rows = [], geographyColumn = null, yearColumn = "") {
+function columnHasMappableSample(col, sample, tableName = "") {
+  if (isDatakeysStringMapColumn(col, tableName)) {
+    const unique = uniquePresentValues(sample.map((row) => row?.[col.name]));
+    return unique.length >= 2 && unique.length <= CATEGORICAL_UNIQUE_MAX;
+  }
+  return sample.some((row) => isNumericLike(row?.[col.name]) || isBinaryLikeValue(row?.[col.name]));
+}
+
+export function getMappableColumns(
+  columnKeys = [],
+  rows = [],
+  geographyColumn = null,
+  yearColumn = "",
+  tableName = "",
+) {
   const sample = rows.slice(0, 40);
 
   const isExcludedIdColumn = (col) => {
@@ -697,9 +749,7 @@ export function getMappableColumns(columnKeys = [], rows = [], geographyColumn =
       return !(alias.includes("margin of error") || details.includes("margin of error"));
     })
     .filter((col) => !shouldExcludeAsIdentifierCode(col, sample))
-    .filter((col) =>
-      sample.some((row) => isNumericLike(row?.[col.name]) || isBinaryLikeValue(row?.[col.name])),
-    )
+    .filter((col) => columnHasMappableSample(col, sample, tableName))
     .map((col) => ({
       name: col.name,
       label: getColumnHeaderLabel(columnKeys, col.name),
@@ -1121,6 +1171,7 @@ export function buildValueByGeography({
   valueColumn,
   yearColumn = "",
   geographyType,
+  valueKind = "quantitative",
 } = {}) {
   const normalize =
     geographyType === MAP_VIEW_GEOGRAPHY_TYPES.census_tracts
@@ -1138,7 +1189,7 @@ export function buildValueByGeography({
     if (isUnmappableEducationGeography(rawGeo, geographyType)) return;
     const key = normalize(rawGeo);
     if (!key) return;
-    const value = toNumber(row?.[valueColumn]);
+    const value = mapChoroplethValue(row?.[valueColumn], valueKind);
     if (value == null) return;
 
     // ACS years like "2006-10" are not numeric; keep string compare as fallback.
@@ -1173,6 +1224,7 @@ export function buildValueByGeographyFromFeatures({
   valueColumn,
   geographyType,
   selections = {},
+  valueKind = "quantitative",
 } = {}) {
   const map = new Map();
   (features || []).forEach((feature) => {
@@ -1213,7 +1265,7 @@ export function buildValueByGeographyFromFeatures({
     const matched = filterRowsByMapDimensions(attributeRowsFromFeature(properties), selections);
     const source = matched[0];
     if (!source) return;
-    const value = toNumber(source[valueColumn]);
+    const value = mapChoroplethValue(source[valueColumn], valueKind);
     if (value == null) return;
     map.set(key, value);
   });
@@ -1532,6 +1584,7 @@ export function enrichBoundariesWithValues({
   geographyType,
   colorForValue,
   displayNameProperty,
+  valueKind = "quantitative",
 } = {}) {
   if (!baseGeojson?.features) {
     return { type: "FeatureCollection", features: [] };
@@ -1626,7 +1679,7 @@ export function enrichBoundariesWithValues({
     features: baseGeojson.features.map((feature) => {
       const key = getFeatureKey(feature.properties);
       const value = valueByGeography.get(key);
-      const hasValue = Number.isFinite(value);
+      const hasValue = choroplethValueIsPresent(value, valueKind);
       const moeRaw = moeByGeography?.get(key);
       const moe = Number.isFinite(moeRaw) ? moeRaw : null;
       return {
@@ -1727,7 +1780,7 @@ function reprojectCoords(coords) {
   return coords.map(reprojectCoords);
 }
 
-function reprojectGeometry(geometry) {
+export function reprojectGeometry(geometry) {
   if (!geometry?.type || !geometry.coordinates) return geometry;
   return {
     ...geometry,
@@ -2280,6 +2333,20 @@ export async function fetchNativeCensusTractBoundaryGeojson(params = {}) {
 }
 
 /**
+ * Parse WKT POINT into GeoJSON Point geometry.
+ * @param {string} wkt
+ */
+export function parseWktPoint(wkt) {
+  if (!wkt || typeof wkt !== "string") return null;
+  const m = wkt.trim().match(/^POINT\s*\(\s*([-\d.eE+]+)\s+([-\d.eE+]+)\s*\)$/i);
+  if (!m) return null;
+  const x = Number(m[1]);
+  const y = Number(m[2]);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  return { type: "Point", coordinates: [x, y] };
+}
+
+/**
  * Parse a simple WKT POLYGON / MULTIPOLYGON into GeoJSON geometry coordinates.
  * @param {string} wkt
  * @returns {{ type: string, coordinates: any } | null}
@@ -2802,7 +2869,7 @@ export function municipalityIdFromFrame(frame) {
 /**
  * MAPC municipality polygons (`MAPC.geojson`) for the given member municipality ids.
  * @param {GeoJSON.FeatureCollection} mapcMunicipalityGeojson
- * @param {Array<string|number>} muniIds
+ * @param {Array<string|number>} mpuniIds
  */
 export function filterMunicipalitiesById(mapcMunicipalityGeojson, muniIds = []) {
   const ids = new Set(muniIds.map(String));

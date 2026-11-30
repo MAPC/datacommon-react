@@ -98,12 +98,6 @@ const GroupedBarChart = (props) => {
     const clippedMaxLeftLabel = maxLeftLabel > LEFT_LABEL_MAX ? LEFT_LABEL_MAX : maxLeftLabel;
     const bonusLeftMargin = maxTextToMargin(clippedMaxLeftLabel, 12);
 
-    const margin = Object.assign({}, defaultMargin, {
-      left: defaultMargin.left + bonusLeftMargin,
-    });
-    const width = container.width - margin.left - margin.right;
-    const height = container.height - margin.top - margin.bottom;
-
     // Get unique x values (categories) and z values (groups)
     const xValues = [...new Set(props.data.map((d) => d.x))].sort((a, b) => {
       if (props.xAxis.sort) {
@@ -116,6 +110,14 @@ const GroupedBarChart = (props) => {
       }
       return a > b ? 1 : -1;
     });
+    const rotateXTicks = xValues.length > 6;
+
+    const margin = Object.assign({}, defaultMargin, {
+      left: defaultMargin.left + bonusLeftMargin,
+      bottom: rotateXTicks ? 100 : defaultMargin.bottom,
+    });
+    const width = container.width - margin.left - margin.right;
+    const height = container.height - margin.top - margin.bottom;
 
     const zValues = sortKeys(props.data);
     const colors = props.data.reduce((obj, d) => (d.color ? Object.assign(obj, { [d.z]: d.color }) : obj), {});
@@ -139,6 +141,7 @@ const GroupedBarChart = (props) => {
               totpop_me: zItem.totpop_me,
               count: zItem.count,
               countMarginOfError: zItem.countMarginOfError,
+              color: zItem.color,
             }
           : { x, z, y: 0 };
       });
@@ -218,6 +221,8 @@ const GroupedBarChart = (props) => {
             const valueDisplay = formattedValue;
             const valueIsPercent = typeof valueDisplay === "string" && valueDisplay.includes("%");
             const countOrEstimate = isAcs ? "Estimate" : "Count";
+            const tooltipTitle = d.z && d.z !== d.x ? d.z : d.x;
+            const tooltipCategory = d.z && d.z !== d.x ? `<div>${d.x}</div>` : "";
             const valueLabel = valueIsPercent ? "Percent (%)" : countOrEstimate;
             const meLabel = valueIsPercent
               ? "Margin of Error (Percent)"
@@ -257,7 +262,8 @@ const GroupedBarChart = (props) => {
               .html(
                 `
                 <div style="padding: 4px;">
-                  <div style="font-weight: bold;">${d.z}</div>
+                  <div style="font-weight: bold;">${tooltipTitle}</div>
+                  ${tooltipCategory}
                   <div>${valueLabel}: ${valueDisplay}</div>
                   ${primaryMeLine}
                   ${
@@ -292,7 +298,7 @@ const GroupedBarChart = (props) => {
           .attr("y", barTop)
           .attr("width", bw)
           .attr("height", visualH)
-          .attr("fill", colorRef.current(d.z))
+          .attr("fill", d.color || colorRef.current(d.z))
           .attr("pointer-events", "none");
 
         g.append("rect")
@@ -326,7 +332,9 @@ const GroupedBarChart = (props) => {
     const charPerLine = 18;
     const shouldWrapTickLabels = maxTickLabelLength > charPerLine;
 
-    if (shouldWrapTickLabels) {
+    if (rotateXTicks) {
+      xAxisG.selectAll("text").attr("transform", "translate(7, 0) rotate(45)").style("text-anchor", "start");
+    } else if (shouldWrapTickLabels) {
       // Move down slightly to avoid colliding with the x-axis line/ticks.
       xAxisG.selectAll("text").attr("transform", "translate(0, 8)");
 
@@ -371,7 +379,7 @@ const GroupedBarChart = (props) => {
         "y",
         Math.min(
           svgHeight - 5,
-          height + margin.top + (xValues.length > 4 || shouldWrapTickLabels ? 50 : 45),
+          height + margin.top + (rotateXTicks ? 90 : xValues.length > 4 || shouldWrapTickLabels ? 50 : 45),
         )
       )
       .attr("font-size", "12px")
@@ -379,9 +387,13 @@ const GroupedBarChart = (props) => {
       .text(xAxisLabel);
 
     // Add legend
-    const legend = d3.select(legendContainerRef.current);
-    legend.selectAll("*").remove();
-    drawLegend(legend, colorRef.current, zValues);
+    if (legendContainerRef.current && !props.chart?.hideLegend) {
+      const legend = d3.select(legendContainerRef.current);
+      legend.selectAll("*").remove();
+      drawLegend(legend, colorRef.current, zValues);
+    } else if (legendContainerRef.current) {
+      d3.select(legendContainerRef.current).selectAll("*").remove();
+    }
   };
 
   const renderBlankChart = () => {
@@ -417,14 +429,14 @@ const GroupedBarChart = (props) => {
     } else {
       renderBlankChart();
     }
-  }, [props.data, props.hasData]);
+  }, [props.data, props.hasData, xAxisLabel, props.chart?.hideLegend, props.chart?.groupBy]);
 
   return (
     <div className="component chart GroupedBarChart">
       <div className="svg-wrapper">
         <div ref={chartRef} className="chart-container" />
       </div>
-      <div ref={legendContainerRef} className="legend" />
+      {props.chart?.hideLegend ? null : <div ref={legendContainerRef} className="legend" />}
     </div>
   );
 };

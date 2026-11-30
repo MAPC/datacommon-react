@@ -148,14 +148,34 @@ const StackedBarChart = (props) => {
       ? props.data.reduce((acc, d) => Math.max(acc, props.xAxis.format ? props.xAxis.format(d.x).length : String(d.x).length), 0)
       : props.data.reduce((acc, d) => Math.max(acc, props.yAxis.format ? props.yAxis.format(d.y).length : String(d.y).length), 0);
 
+    const categoryCount = new Set(props.data.map((d) => d.x)).size;
     const clippedMaxLeftLabel = props.horizontal && maxLeftLabel > LEFT_LABEL_MAX ? LEFT_LABEL_MAX : maxLeftLabel;
     const bonusLeftMargin = maxTextToMargin(clippedMaxLeftLabel, 12);
+    const rotateVerticalXTicks = !props.horizontal && categoryCount > 4;
+    const rotateHorizontalXTicks = props.horizontal && Boolean(props.chart?.rotateHorizontalXTicks);
+
+    let chartWidth = props.width || container.width;
+    let chartHeight = props.height || container.height;
+
+    const bottomAxisLabelText = props.horizontal ? props.yAxis.label : "";
+    const bottomAxisLabelLines =
+      props.horizontal && bottomAxisLabelText
+        ? splitPhrase(bottomAxisLabelText, 34)
+        : [];
 
     const margin = Object.assign({}, defaultMargin, {
       left: defaultMargin.left + (bonusLeftMargin || 15),
+      bottom: props.horizontal
+        ? defaultMargin.bottom +
+          12 +
+          Math.max(0, bottomAxisLabelLines.length - 1) * 16 +
+          (rotateHorizontalXTicks ? 35 : 0)
+        : rotateVerticalXTicks
+          ? defaultMargin.bottom + (categoryCount > 6 ? 55 : 35)
+          : defaultMargin.bottom,
     });
-    const width = container.width - margin.left - margin.right;
-    const height = container.height - margin.top - margin.bottom;
+    const width = chartWidth - margin.left - margin.right;
+    let height = chartHeight - margin.top - margin.bottom;
 
     // Process data
     const keys = sortKeys(props.data);
@@ -204,6 +224,22 @@ const StackedBarChart = (props) => {
       ...values,
     }));
 
+    if (props.horizontal && props.xAxis.sort) {
+      data.sort((a, b) => props.xAxis.sort(a.x, b.x));
+    }
+
+    const horizontalMinBarHeight = props.chart?.horizontalMinBarHeight;
+    if (props.horizontal && horizontalMinBarHeight && data.length) {
+      const bandPadding = props.chart?.horizontalBandPadding ?? 0.5;
+      const plotMin =
+        data.length * horizontalMinBarHeight * (1 + bandPadding) + margin.top + margin.bottom;
+      chartHeight = Math.max(chartHeight, plotMin);
+      height = chartHeight - margin.top - margin.bottom;
+      if (svgRef.current) {
+        svgRef.current.attr("viewBox", `0 0 ${chartWidth} ${chartHeight}`);
+      }
+    }
+
     // Create scales
     const xScale = props.horizontal
       ? d3
@@ -229,12 +265,14 @@ const StackedBarChart = (props) => {
           .range([0, width])
           .paddingInner(0.2);
 
+    const horizontalBandPadding = props.chart?.horizontalBandPadding ?? 0.5;
+
     const yScale = props.horizontal
       ? d3
           .scaleBand()
           .domain(data.map((d) => d.x))
           .range([0, height])
-          .padding(0.5)
+          .padding(horizontalBandPadding)
       : d3
           .scaleLinear()
           .domain([0, d3.max([1, d3.max(stack(data).flat(1), (d) => d[1])])])
@@ -547,7 +585,10 @@ const StackedBarChart = (props) => {
 
     // Add axes with proper formatting
     const xAxis = props.horizontal
-      ? d3.axisBottom(xScale).tickFormat(props.xAxis.format || ((d) => (d <= 1 ? d3.format(".0%")(d) : d)))
+      ? d3
+          .axisBottom(xScale)
+          .ticks(Math.max(3, Math.min(8, Math.floor(width / 55))))
+          .tickFormat(props.yAxis.format || props.xAxis.format || ((d) => (d <= 1 ? d3.format(".0%")(d) : d)))
       : d3.axisBottom(xScale).tickFormat(props.xAxis.format);
 
     const yAxis = props.horizontal ? d3.axisLeft(yScale) : d3.axisLeft(yScale).tickFormat(props.yAxis.format || ((d) => (d <= 1 ? d3.format(".0%")(d) : d)));
@@ -555,20 +596,22 @@ const StackedBarChart = (props) => {
     // Add axes
     const xAxisG = g.append("g").attr("class", "axis axis-x").attr("transform", `translate(0,${height})`).call(xAxis.tickSize(0));
 
-    // Apply text rotation based on data characteristics
-    if (props.horizontal || data.length > 4) {
+    if (rotateVerticalXTicks || rotateHorizontalXTicks) {
       xAxisG.selectAll("text").attr("transform", "translate(7, 0) rotate(45)").style("text-anchor", "start");
     }
 
     const yAxisG = g.append("g").attr("class", "axis axis-y").call(yAxis.tickSize(0));
-    if (props.wrapLeftLabel && props.horizontal && clippedMaxLeftLabel == LEFT_LABEL_MAX) {
+    const shouldWrapCategoryLabels =
+      props.horizontal && clippedMaxLeftLabel === LEFT_LABEL_MAX;
+    if (shouldWrapCategoryLabels) {
       yAxisG.selectAll("text").each(function () {
         const text = d3.select(this);
         const rows = splitPhrase(text.text(), LEFT_LABEL_MAX);
+        if (!rows || rows.length <= 1) return;
         text.text(null);
         rows.forEach((row, i) => {
-          const tspan = text.append("tspan");
-          tspan
+          text
+            .append("tspan")
             .text(row)
             .attr("x", -10)
             .attr("y", (i - rows.length / 2) * 15)
@@ -579,25 +622,42 @@ const StackedBarChart = (props) => {
 
     // Add axis labels with adjusted positioning
     const svg = d3.select(chartRef.current).select("svg");
+    const yAxisLabelText = props.horizontal ? xAxisLabel : props.yAxis.label;
+    const yAxisLabelY = props.horizontal ? margin.top + 8 : 0;
     svg
       .append("text")
       .attr("class", "axis-label y-axis-label")
       .attr("x", height / -2)
-      .attr("y", 0)
+      .attr("y", yAxisLabelY)
       .attr("transform", "rotate(-90)")
       .attr("dy", "1em")
       .attr("font-size", "12px")
       .style("text-anchor", "middle")
-      .text(props.horizontal ? xAxisLabel : props.yAxis.label);
+      .text(yAxisLabelText);
 
-    svg
+    const xAxisLabelText = props.horizontal ? props.yAxis.label : xAxisLabel;
+    const xAxisLabelY = props.horizontal
+      ? margin.top + height + 32 + Math.max(0, bottomAxisLabelLines.length - 1) * 8 + (rotateHorizontalXTicks ? 18 : 0)
+      : height + margin.top + (rotateVerticalXTicks ? 58 : 45);
+    const xAxisLabelNode = svg
       .append("text")
       .attr("class", "axis-label x-axis-label")
       .attr("x", width / 2 + margin.left)
-      .attr("y", height + margin.top + 45)
+      .attr("y", Math.min(chartHeight - 6, xAxisLabelY))
       .attr("font-size", "12px")
-      .style("text-anchor", "middle")
-      .text(props.horizontal ? props.yAxis.label : xAxisLabel);
+      .style("text-anchor", "middle");
+
+    if (props.horizontal && bottomAxisLabelLines.length > 1) {
+      bottomAxisLabelLines.forEach((line, index) => {
+        xAxisLabelNode
+          .append("tspan")
+          .attr("x", width / 2 + margin.left)
+          .attr("dy", index === 0 ? 0 : "1.2em")
+          .text(line);
+      });
+    } else {
+      xAxisLabelNode.text(xAxisLabelText);
+    }
 
     // Add a no data message if there's no data
     if (isArray(props.data) && props.data.length > 0 && props.data.every(d => !d.y)) {
@@ -615,15 +675,21 @@ const StackedBarChart = (props) => {
     }
 
     // Add legend
-    const legend = d3.select(legendContainerRef.current);
-    legend.selectAll("*").remove();
-    drawLegend(legend, colorRef.current, keys);
-  }, [props.chart, props.horizontal, props.data, props.wrapLeftLabel, props.xAxis, props.yAxis, xAxisLabel]);
+    if (legendContainerRef.current && !props.chart?.hideLegend) {
+      const legend = d3.select(legendContainerRef.current);
+      legend.selectAll("*").remove();
+      drawLegend(legend, colorRef.current, keys);
+    } else if (legendContainerRef.current) {
+      d3.select(legendContainerRef.current).selectAll("*").remove();
+    }
+  }, [props.chart, props.horizontal, props.data, props.height, props.width, props.wrapLeftLabel, props.xAxis, props.yAxis, xAxisLabel]);
 
   const renderBlankChart = () => {
     const chart = chartGroupRef.current;
-    const width = container.width - defaultMargin.left - defaultMargin.right;
-    const height = container.height - defaultMargin.top - defaultMargin.bottom;
+    const chartWidth = props.width || container.width;
+    const chartHeight = props.height || container.height;
+    const width = chartWidth - defaultMargin.left - defaultMargin.right;
+    const height = chartHeight - defaultMargin.top - defaultMargin.bottom;
 
     chart.selectAll("*").remove();
 
@@ -650,11 +716,11 @@ const StackedBarChart = (props) => {
   }, [props.data, props.hasData, props.horizontal, renderChart]);
 
   return (
-    <div className="component chart StackedBarChart">
+    <div className={`component chart StackedBarChart${props.horizontal ? " StackedBarChart--horizontal" : ""}`}>
       <div className="svg-wrapper">
         <div ref={chartRef} className="chart-container" />
       </div>
-      <div ref={legendContainerRef} className="legend" />
+      {props.chart?.hideLegend ? null : <div ref={legendContainerRef} className="legend" />}
     </div>
   );
 };

@@ -151,7 +151,17 @@ class LineChart extends React.Component {
     this.gChart = this.chart.append("g").attr("transform", `translate(${margin.left},${margin.top})`);
 
     // Add axes
-    const xAxis = d3.axisBottom(xScale).ticks(this.props.xAxis.ticks).tickSize(0).tickPadding(10).tickFormat(this.props.xAxis.format);
+    const dataYears = [
+      ...new Set(this.props.data.flatMap((line) => line.values.map((point) => point[0]))),
+    ].sort((a, b) => a - b);
+
+    const xAxisBuilder = d3.axisBottom(xScale).tickSize(0).tickPadding(10).tickFormat(this.props.xAxis.format);
+    if (this.props.xAxis.useDataYears && dataYears.length) {
+      xAxisBuilder.tickValues(dataYears);
+    } else if (this.props.xAxis.ticks) {
+      xAxisBuilder.ticks(this.props.xAxis.ticks);
+    }
+    const xAxis = xAxisBuilder;
 
     const yAxis = d3.axisLeft(yScale).ticks(this.props.yAxis.ticks).tickSize(0).tickPadding(10).tickFormat(this.props.yAxis.format);
 
@@ -208,21 +218,19 @@ class LineChart extends React.Component {
     // Add axis labels
     this.chart
       .append("text")
-      .attr("class", "axis-label")
-      .attr("x", height / -2 - margin.top)
-      .attr("y", 2)
+      .attr("class", "axis-label y-axis-label")
+      .attr("x", -height / 2 - margin.top)
+      .attr("y", margin.left / 3 - 10)
       .attr("transform", "rotate(-90)")
-      .attr("dy", "12")
-      .style("text-anchor", "middle")
+      .attr("text-anchor", "middle")
       .text(this.props.yAxis.label);
 
     this.chart
       .append("text")
-      .attr("class", "axis-label")
+      .attr("class", "axis-label x-axis-label")
       .attr("x", width / 2 + margin.left)
-      .attr("y", height + margin.top + margin.bottom - 22)
-      .attr("dy", "12")
-      .style("text-anchor", "middle")
+      .attr("y", height + margin.top + margin.bottom - 10)
+      .attr("text-anchor", "middle")
       .text(this.props.xAxis.label);
 
     // Update legend
@@ -262,7 +270,13 @@ class LineChart extends React.Component {
   }
 
   render() {
-    return <div ref={this.chartRef} className="chart-container" />;
+    return (
+      <div className="component chart LineChart">
+        <div className="svg-wrapper">
+          <div ref={this.chartRef} className="chart-container" />
+        </div>
+      </div>
+    );
   }
 }
 
@@ -273,6 +287,7 @@ LineChart.propTypes = {
     min: PropTypes.number,
     max: PropTypes.number,
     ticks: PropTypes.number,
+    useDataYears: PropTypes.bool,
   }).isRequired,
   yAxis: PropTypes.shape({
     label: PropTypes.string.isRequired,
