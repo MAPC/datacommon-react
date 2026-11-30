@@ -4,7 +4,14 @@ import * as d3 from "d3";
 
 import colors from "../../constants/colors";
 import { chartSourceIsAcs } from "../../constants/charts";
-import { drawLegend, maxTextToMargin, MIN_BAR_POINTER_TARGET, sortKeys, splitPhrase } from "../../utils/charts";
+import {
+  applyChartSvgTextTypography,
+  drawLegend,
+  maxTextToMargin,
+  MIN_BAR_POINTER_TARGET,
+  sortKeys,
+  splitPhrase,
+} from "../../utils/charts";
 
 const primaryColors = Array.from(colors.CHART.PRIMARY.values());
 const extendedColors = Array.from(colors.CHART.EXTENDED.values());
@@ -368,6 +375,7 @@ const GroupedBarChart = (props) => {
       .attr("transform", "rotate(-90)")
       .attr("dy", "1em")
       .attr("font-size", "12px")
+      .attr("font-weight", 700)
       .style("text-anchor", "middle")
       .text(props.yAxis.label);
 
@@ -383,8 +391,11 @@ const GroupedBarChart = (props) => {
         )
       )
       .attr("font-size", "12px")
+      .attr("font-weight", 700)
       .style("text-anchor", "middle")
       .text(xAxisLabel);
+
+    applyChartSvgTextTypography(svgRef.current);
 
     // Add legend
     if (legendContainerRef.current && !props.chart?.hideLegend) {
@@ -464,7 +475,11 @@ GroupedBarChart.propTypes = {
   hasData: PropTypes.bool,
   width: PropTypes.number,
   height: PropTypes.number,
-  chart: PropTypes.object,
+  chart: PropTypes.shape({
+    methodology: PropTypes.string,
+    groupBy: PropTypes.string,
+    hideLegend: PropTypes.bool,
+  }),
 };
 
 export default GroupedBarChart;

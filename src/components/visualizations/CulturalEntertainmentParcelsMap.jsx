@@ -828,15 +828,16 @@ export default function CulturalEntertainmentParcelsMap({
       </div>
       <div className="metadata mhc-inventory-map__source">
         <div className="source-timeframe">
-          <div className="source">Source: MassGIS / MAPC Massachusetts Land Parcels (MAPC parcel downloads)</div>
+          <div className="source">Source: MAPC Massachusetts Land Parcels</div>
         </div>
         <div className="link">
+          Link to: 
           <a
-            href="https://mapc-parcels-downloads.s3.amazonaws.com/latest/"
+            href={`https://mapc-parcels-downloads.s3.amazonaws.com/latest/${municipalityName.toLowerCase()}_parcels.geojson`}
             target="_blank"
             rel="noopener noreferrer"
           >
-            MAPC municipality parcel GeoJSON downloads
+            Municipality parcel downloads
           </a>
         </div>
       </div>

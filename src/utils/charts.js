@@ -1,6 +1,17 @@
 /** Minimum bar thickness in SVG user units for pointer targets (invisible overlay). */
 export const MIN_BAR_POINTER_TARGET = 14;
 
+/** Matches `chart.scss` `$font_family-primary` — must be on SVG text for PNG export (no stylesheet). */
+export const CHART_SVG_FONT_FAMILY = '"skolar-sans-latin", Helvetica, sans-serif';
+
+export function applyChartSvgTextTypography(svgSelection) {
+  if (!svgSelection) return;
+  svgSelection.attr("font-family", CHART_SVG_FONT_FAMILY);
+  svgSelection.selectAll("text").attr("font-family", CHART_SVG_FONT_FAMILY);
+  svgSelection.selectAll("tspan").attr("font-family", CHART_SVG_FONT_FAMILY);
+  svgSelection.selectAll("text.axis-label").attr("font-weight", 700);
+}
+
 export function maxToMargin(maxValue) {
   if (!maxValue) { return 0; }
   const zeros = Math.floor(Math.log10(maxValue)) + 1;

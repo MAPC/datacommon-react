@@ -163,11 +163,18 @@ function buildFeatureDetails(props, {
   const joinKey = String(props.__joinKey || geometryJoinKey || "").toLowerCase();
   const isMunicipal =
     geographyType === MAP_VIEW_GEOGRAPHY_TYPES.municipal ||
-    ((joinKey === "muni_id" || joinKey === "municipal" || props.muni_id != null) &&
+    (geographyType !== MAP_VIEW_GEOGRAPHY_TYPES.census_tracts &&
+      (joinKey === "muni_id" || joinKey === "municipal" || props.muni_id != null) &&
       geographyType !== MAP_VIEW_GEOGRAPHY_TYPES.school_districts &&
       geographyType !== MAP_VIEW_GEOGRAPHY_TYPES.schools);
 
+  const censusTractLabel =
+    geographyType === MAP_VIEW_GEOGRAPHY_TYPES.census_tracts
+      ? props.__mapLabel || props.ct20_id || props.ct10_id || props.geoid || props.GEOID
+      : null;
+
   const label =
+    (censusTractLabel != null && censusTractLabel !== "" ? String(censusTractLabel) : null) ||
     (isMunicipal && formattedMunicipalName) ||
     props.__mapLabel ||
     formattedMunicipalName ||

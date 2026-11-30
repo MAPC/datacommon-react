@@ -125,6 +125,25 @@
         color: #64748b;
       }
 
+      > .profile-creative-economy-ct-map {
+        flex: 1 1 100%;
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
+
+        .profile-creative-economy-ct-map__title {
+          margin: 0 0 0.75rem;
+        }
+
+        .dataset-map-preview {
+          margin-top: 0;
+          min-height: 480px;
+          padding-left: 0;
+          padding-right: 0;
+        }
+      }
+
       > .mhc-inventory-map {
         flex: 1 1 100%;
         width: 100%;

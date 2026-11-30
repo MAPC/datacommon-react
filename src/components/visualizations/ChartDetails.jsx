@@ -198,6 +198,7 @@ const ChartDetails = ({ chart, children, muni, onViewData, isSubregion, isRPAreg
       ...chart,
       groupBy: option.key,
       title: chart.groupByTitle ? chart.groupByTitle(option.label) : chart.title,
+      methodology: option.methodology ?? chart.methodology,
       xAxis: {
         ...(chart.xAxis || { label: option.label }),
         label: option.label,
@@ -394,6 +395,13 @@ const ChartDetails = ({ chart, children, muni, onViewData, isSubregion, isRPAreg
             {timeframe}
           </div>
         </div>
+        {resolvedChart.methodology ? (
+          <div className="methodology">
+            Methodology:
+            {' '}
+            {resolvedChart.methodology}
+          </div>
+        ) : null}
         {chart.datasetLinks ? (
           <div className="link">
             <span>Link to: </span>
@@ -453,9 +461,11 @@ ChartDetails.propTypes = {
       key: PropTypes.string.isRequired,
       label: PropTypes.string.isRequired,
       maxBars: PropTypes.number,
+      methodology: PropTypes.string,
     })),
     defaultGroupBy: PropTypes.string,
     groupByTitle: PropTypes.func,
+    methodology: PropTypes.string,
   }).isRequired,
   muni: PropTypes.string.isRequired,
   onViewData: PropTypes.func.isRequired,

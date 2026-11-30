@@ -1,3 +1,35 @@
+import { CHART_SVG_FONT_FAMILY } from './charts';
+
+/**
+ * PNG export loads the chart as a standalone SVG (no page CSS). Copy computed text styles from the live chart.
+ */
+const inlineClonedSvgTextStyles = (sourceSvg, clonedSvg) => {
+  if (!sourceSvg || !clonedSvg) return;
+
+  const sourceNodes = sourceSvg.querySelectorAll('text, tspan');
+  const cloneNodes = clonedSvg.querySelectorAll('text, tspan');
+  const count = Math.min(sourceNodes.length, cloneNodes.length);
+
+  for (let i = 0; i < count; i++) {
+    const cs = window.getComputedStyle(sourceNodes[i]);
+    if (cs.fontFamily) {
+      cloneNodes[i].setAttribute('font-family', cs.fontFamily);
+    }
+    if (cs.fontSize) {
+      cloneNodes[i].setAttribute('font-size', cs.fontSize);
+    }
+    if (cs.fontWeight) {
+      cloneNodes[i].setAttribute('font-weight', cs.fontWeight);
+    }
+    const fill = cs.fill;
+    if (fill && fill !== 'none' && fill !== 'rgba(0, 0, 0, 0)') {
+      cloneNodes[i].setAttribute('fill', fill);
+    }
+  }
+
+  clonedSvg.setAttribute('font-family', CHART_SVG_FONT_FAMILY);
+};
+
 /**
  * Renders a community profile chart wrapper (chart + legend + metadata) to a PNG blob.
  */
@@ -23,6 +55,28 @@ const wrapText = (textContent, maxWidth) => {
   }
   
   return lines;
+};
+
+const estimateMetadataExportHeight = (metadata, contentWidth) => {
+  if (!metadata) return 0;
+  const maxTextWidth = Math.max(120, contentWidth - 20);
+  let height = 20;
+
+  const sourceTimeframe = metadata.querySelector('.source-timeframe');
+  if (sourceTimeframe?.querySelector('.source')) height += 16;
+  if (sourceTimeframe?.querySelector('.timeframe')) height += 16;
+
+  const methodology = metadata.querySelector('.methodology');
+  if (methodology?.textContent?.trim()) {
+    height += wrapText(methodology.textContent.trim(), maxTextWidth).length * 12 + 6;
+  }
+
+  const link = metadata.querySelector('.link');
+  if (link?.textContent?.trim()) {
+    height += wrapText(link.textContent.trim(), maxTextWidth).length * 12 + 4;
+  }
+
+  return height;
 };
 
 const buildProfileMetricChartSvg = (chartWrapper, cardW) => {
@@ -139,6 +193,7 @@ export async function exportChartImageBlob(chartWrapper, { chartTitle = 'Chart T
 
       // Clone the SVG to avoid modifying the original
       clonedSvg = svg.cloneNode(true);
+      inlineClonedSvgTextStyles(svg, clonedSvg);
 
       // For gauges, switch to the static (print) segment so the exported image shows the final value, not mid-animation,
       // and ensure the value text is dark green for better contrast in the downloaded image.
@@ -158,6 +213,15 @@ export async function exportChartImageBlob(chartWrapper, { chartTitle = 'Chart T
 
       const computedStyle = window.getComputedStyle(svg);
       svgWidth = parseInt(computedStyle.width, 10) || 500;
+
+      const viewBoxAttr = svg.getAttribute('viewBox');
+      let viewBoxSize = null;
+      if (viewBoxAttr) {
+        const parts = viewBoxAttr.trim().split(/[\s,]+/).map(Number);
+        if (parts.length === 4 && parts.every((n) => Number.isFinite(n))) {
+          viewBoxSize = { width: parts[2], height: parts[3] };
+        }
+      }
 
       const isSpeedTestMetricsInBranch =
         hideTitle &&
@@ -197,10 +261,26 @@ export async function exportChartImageBlob(chartWrapper, { chartTitle = 'Chart T
         svgHeight = Math.round(svgWidth * (440 / 760));
       }
 
-      clonedSvg.setAttribute('width', svgWidth);
-      clonedSvg.setAttribute('height', svgHeight);
+      const horizontalStackedBar = chartType === 'stacked-bar' &&
+        chartWrapper.querySelector('.StackedBarChart--horizontal');
+
+      if (viewBoxSize) {
+        svgWidth = viewBoxSize.width;
+        svgHeight = viewBoxSize.height;
+      } else if (horizontalStackedBar) {
+        const rect = svg.getBoundingClientRect();
+        if (rect.height > 0) svgHeight = Math.ceil(rect.height);
+        if (rect.width > 0) svgWidth = Math.ceil(rect.width);
+      }
+
+      clonedSvg.setAttribute('width', String(svgWidth));
+      clonedSvg.setAttribute('height', String(svgHeight));
       if (!gaugeChart && chartType !== 'treemap') {
-        clonedSvg.setAttribute('viewBox', `0 0 ${svgWidth} ${svgHeight}`);
+        if (viewBoxAttr && viewBoxSize) {
+          clonedSvg.setAttribute('viewBox', viewBoxAttr);
+        } else {
+          clonedSvg.setAttribute('viewBox', `0 0 ${svgWidth} ${svgHeight}`);
+        }
       }
     }
 
@@ -323,21 +403,7 @@ export async function exportChartImageBlob(chartWrapper, { chartTitle = 'Chart T
       legendHeight = rows * rowHeight + 30; // Increased padding
     }
     
-    // Calculate metadata height dynamically
-    let metadataHeight = 0;
-    if (metadata) {
-      const sourceTimeframe = metadata.querySelector('.source-timeframe');
-      const link = metadata.querySelector('.link');
-      let lines = 0;
-      
-      if (sourceTimeframe) {
-        if (sourceTimeframe.querySelector('.source')) lines++;
-        if (sourceTimeframe.querySelector('.timeframe')) lines++;
-      }
-      if (link) lines++;
-      
-      metadataHeight = lines * 16 + 20; // 16px per line + 20px padding
-    }
+    let metadataHeight = estimateMetadataExportHeight(metadata, layoutChartWidth);
     
     // Wrap long chart title; optionally hide title entirely.
     // Use a single, consistent wrapping rule so any long title breaks cleanly onto multiple lines.
@@ -588,6 +654,24 @@ export async function exportChartImageBlob(chartWrapper, { chartTitle = 'Chart T
           yOffset += 14;
         }
       }
+
+      const methodologyEl = metadata.querySelector('.methodology');
+      if (methodologyEl?.textContent?.trim()) {
+        const maxTextWidth = layoutChartWidth - 20;
+        const wrappedLines = wrapText(methodologyEl.textContent.trim(), maxTextWidth);
+        wrappedLines.forEach((line, lineIndex) => {
+          const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+          text.setAttribute('x', '0');
+          text.setAttribute('y', yOffset + 12 + (lineIndex * 12));
+          text.setAttribute('font-family', 'Arial, sans-serif');
+          text.setAttribute('font-size', '10px');
+          text.setAttribute('font-style', 'italic');
+          text.setAttribute('fill', 'black');
+          text.textContent = line;
+          metadataGroup.appendChild(text);
+        });
+        yOffset += wrappedLines.length * 12 + 4;
+      }
       
       if (link) {
         // Wrap the link text to fit within the available width
@@ -605,11 +689,9 @@ export async function exportChartImageBlob(chartWrapper, { chartTitle = 'Chart T
           text.textContent = line;
           metadataGroup.appendChild(text);
         });
-        
-        // Update metadata height calculation to account for wrapped text
-        metadataHeight = (sourceTimeframe ? 28 : 0) + (wrappedLines.length * 12) + 20;
       }
       
+      metadataHeight = estimateMetadataExportHeight(metadata, layoutChartWidth);
       combinedSvg.appendChild(metadataGroup);
     }
 
