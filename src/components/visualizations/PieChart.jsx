@@ -15,10 +15,10 @@ const container = {
 };
 
 const defaultMargin = {
-  top: 80,
-  left: 10,
-  right: 10,
-  bottom: 80,
+  top: 28,
+  left: 12,
+  right: 12,
+  bottom: 28,
 };
 
 class PieChart extends React.Component {
@@ -95,16 +95,21 @@ class PieChart extends React.Component {
       left: defaultMargin.left + bonusSideMargin,
       right: defaultMargin.right + bonusSideMargin,
     };
-    const width = container.width - margin.left - margin.right;
-    const height = container.height - margin.top - margin.bottom;
+    const chartWidth = container.width;
+    const chartHeight = container.height;
+    const innerWidth = chartWidth - margin.left - margin.right;
+    const innerHeight = chartHeight - margin.top - margin.bottom;
 
-    this.chart.attr("viewBox", `0 0 ${container.width} ${height}`);
+    this.chart
+      .attr("viewBox", `0 0 ${chartWidth} ${chartHeight}`)
+      .attr("width", chartWidth)
+      .attr("height", chartHeight);
 
-    const radius = Math.min(height, width) / 1.5;
+    const radius = (Math.min(innerWidth, innerHeight) / 2) * 0.92;
 
     const arc = d3
       .arc()
-      .outerRadius(radius * 0.9)
+      .outerRadius(radius)
       .innerRadius(0);
 
     this.color = d3
@@ -114,7 +119,9 @@ class PieChart extends React.Component {
 
     this.chart.selectAll("*").remove();
 
-    const gChart = this.chart.append("g").attr("transform", `translate(${width / 2 + margin.left},${height / 2})`);
+    const cx = margin.left + innerWidth / 2;
+    const cy = margin.top + innerHeight / 2;
+    const gChart = this.chart.append("g").attr("transform", `translate(${cx},${cy})`);
 
     const pieData = this.pie(this.props.data.sort((a, b) => a.value - b.value));
 

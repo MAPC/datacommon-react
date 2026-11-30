@@ -35,9 +35,13 @@ const MAPC_SOURCE = "cultural-parcels-mapc";
 const MAPC_LINE = "cultural-parcels-mapc-line";
 
 const SIDEBAR_FIELDS = [
-  
-  { keys: ["year_built"], label: "Year built" },
-  { keys: ["site_adr_m"], label: "Site address" },
+  { keys: ["CITY"], label: "Municipality" },
+  { keys: ["YEAR_BUILT"], label: "Year built" },
+  { keys: ["SITE_ADR_M"], label: "Site address" },
+  { keys: ["LUCA_SYMB"], label: "Land use" },
+  { keys: ["OWNER1"], label: "Owner" },
+  { keys: ["OWN_CITY"], label: "Owner city" }
+
 ];
 
 function formatPropValue(value) {
@@ -344,7 +348,7 @@ export default function CulturalEntertainmentParcelsMap({
     if (map) setSelectedHighlight(map, null);
 
     try {
-      const fc = await fetchCulturalEntertainmentParcels(muniId);
+      const fc = await fetchCulturalEntertainmentParcels(profileTownName);
       const liveMap = mapRef.current;
       if (loadGeneration !== loadGenerationRef.current || !liveMap) return;
 
@@ -372,7 +376,7 @@ export default function CulturalEntertainmentParcelsMap({
         setLoading(false);
       }
     }
-  }, [muniId, defaultMunicipalFeature, townFeatureForFit]);
+  }, [profileTownName, defaultMunicipalFeature, townFeatureForFit]);
 
   useEffect(() => {
     if (!mapContainerRef.current) return undefined;
@@ -558,9 +562,9 @@ export default function CulturalEntertainmentParcelsMap({
   }, []);
 
   useEffect(() => {
-    if (!mapReady || muniId == null) return;
+    if (!mapReady || !profileTownName) return;
     loadParcels();
-  }, [mapReady, muniId, loadParcels]);
+  }, [mapReady, profileTownName, loadParcels]);
 
   useEffect(() => {
     if (!mapReady || !townFeatureForFit?.geometry) return undefined;
@@ -824,15 +828,15 @@ export default function CulturalEntertainmentParcelsMap({
       </div>
       <div className="metadata mhc-inventory-map__source">
         <div className="source-timeframe">
-          <div className="source">Source: MassGIS / MAPC Massachusetts Land Parcels</div>
+          <div className="source">Source: MassGIS / MAPC Massachusetts Land Parcels (MAPC parcel downloads)</div>
         </div>
         <div className="link">
           <a
-            href="https://geo.mapc.org/server/rest/services/gisdata/Massachusetts_Land_Parcels/FeatureServer"
+            href="https://mapc-parcels-downloads.s3.amazonaws.com/latest/"
             target="_blank"
             rel="noopener noreferrer"
           >
-            Massachusetts Land Parcels (Feature Service)
+            MAPC municipality parcel GeoJSON downloads
           </a>
         </div>
       </div>

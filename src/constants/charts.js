@@ -1,5 +1,6 @@
 import colors from "./colors";
 import locations from "./locations";
+import { countByField } from "../utils/charts";
 
 const notNothing = (d) => typeof d !== "undefined" && d != null;
 
@@ -65,6 +66,261 @@ const formatYearRange = (latestYear) => {
 const getFormattedYearRange = async (schema, table, yearCol, limit, orderDir) => {
   const latestYear = await fetchYears(schema, table, yearCol, limit, orderDir);
   return formatYearRange(latestYear);
+};
+
+const creativeEnterpriseIndustries = [
+  ["aarmanf_sg", "Arts and Architectural Manufacturing"],
+  ["archdes_sg", "Architecture and Design"],
+  ["artsret_sg", "Arts-related Retail"],
+  ["culpres_sg", "Culture and Preservation"],
+  ["mchmanf_sg", "Machinery and Communications Manufacturing"],
+  ["market_sg", "Marketing"],
+  ["mtlmanf_sg", "Materials Manufacturing"],
+  ["media_sg", "Media"],
+  ["motelep_sg", "Motion Picture and Teleproduction"],
+  ["musreco_sg", "Music Recording"],
+  ["print_sg", "Printing"],
+  ["publish_sg", "Publishing"],
+  ["perform_sg", "Visual Arts, Music, and Other Performing Arts"],
+  ["wholesa_sg", "Wholesale Art Stores"],
+];
+
+const creativeEnterpriseIndustryOrder = creativeEnterpriseIndustries.map(([, label]) => label);
+
+const creativeEnterpriseColors = Object.fromEntries(
+  creativeEnterpriseIndustries.map(([column], index) => {
+    const palette = Array.from(colors.CHART.EXTENDED.values());
+    return [column, palette[index % palette.length]];
+  }),
+);
+
+const creativeEnterpriseColumns = [
+  "municipal",
+  "data_year",
+  "ceemp",
+  "ceempl_sg",
+  ...creativeEnterpriseIndustries.map(([column]) => column),
+];
+
+const creativeEnterpriseTable = {
+  yearCol: "data_year",
+  latestYearOnly: true,
+  columns: creativeEnterpriseColumns,
+};
+
+const creativeEnterpriseTimeframe = async () => {
+  const years = await fetchYears("tabular", "creative_economy_m", "data_year", 1);
+  return formatYearRange(years);
+};
+
+const creativeEnterpriseTimeframeRange = async () => {
+  const [earliest] = await fetchYears("tabular", "creative_economy_m", "data_year", 1, "ASC");
+  const [latest] = await fetchYears("tabular", "creative_economy_m", "data_year", 1, "DESC");
+  if (earliest != null && latest != null && earliest !== latest) {
+    return `${earliest}-${latest}`;
+  }
+  return formatYearRange(latest ?? earliest);
+};
+
+const creativeEnterpriseCoreEmployeeTimeseriesTable = {
+  yearCol: "data_year",
+  latestYearOnly: false,
+  columns: ["municipal", "data_year", "ccoemploy"],
+  specialFetch: async (municipality, dispatchUpdate) => {
+    const columns = ["municipal", "data_year", "ccoemploy"];
+    let url = `${locations.BROWSER_API}?token=${import.meta.env.VITE_MAPC_API_TOKEN}&database=ds&schema=tabular&table=creative_economy_m`;
+    url = `${url}&columns=${columns.join(",")}&filters=municipal~${municipality}`;
+    url = `${url}&orderByColumn=data_year&orderByDirection=ASC`;
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`HTTP error! status: ${response.status}`);
+    }
+    const payload = (await response.json()) || {};
+    dispatchUpdate(payload.rows || []);
+  },
+};
+
+const GIS_GEOMETRY_COLUMN_NAMES = new Set(["shape", "geom", "geometry"]);
+
+const formatReleaseDateYear = (releaseDate) => {
+  if (releaseDate == null || releaseDate === "") return null;
+  const str = String(releaseDate).trim();
+  const isoPrefix = str.match(/^(\d{4})-/);
+  if (isoPrefix) return isoPrefix[1];
+  const parsed = Date.parse(str);
+  if (!Number.isNaN(parsed)) return String(new Date(parsed).getFullYear());
+  return null;
+};
+
+const fetchGisdataLatestColumnValue = async (schema, table, column) => {
+  const token = import.meta.env.VITE_MAPC_API_TOKEN;
+  const api = `${locations.BROWSER_API}?token=${token}&database=gisdata&schema=${schema}&table=${table}`;
+  const url = `${api}&columns=${column}&orderByColumn=${column}&orderByDirection=DESC&limit=1`;
+
+  try {
+    const response = await fetch(url);
+    const responseBody = await response.text();
+    if (!response.ok || responseBody.toLowerCase().includes("not authorized")) {
+      return null;
+    }
+    const payload = responseBody ? JSON.parse(responseBody) : {};
+    return payload.rows?.[0]?.[column] ?? null;
+  } catch (error) {
+    console.error(`Error fetching latest ${column} from gisdata.${schema}.${table}:`, error);
+    return null;
+  }
+};
+
+const mhcInventoryTimeframe = async () => {
+  const latestReleaseDate = await fetchGisdataLatestColumnValue(
+    "mapc",
+    "mhc_inventory_muni",
+    "release_date",
+  );
+  return formatReleaseDateYear(latestReleaseDate) ?? "Unknown";
+};
+
+const fetchGisdataTableColumnNames = async (schema, table) => {
+  const token = import.meta.env.VITE_MAPC_API_TOKEN;
+  try {
+    const res = await fetch(
+      `${locations.BROWSER_API}/metadata?token=${token}&database=gisdata&schema=${encodeURIComponent(schema)}&table=${encodeURIComponent(table)}&useNewMetadata=true`,
+    );
+    if (!res.ok) return null;
+
+    const json = await res.json();
+    const metadataContainer = json?.data ?? json;
+    let metadataArray = [];
+    if (Array.isArray(metadataContainer)) {
+      metadataArray = metadataContainer;
+    } else {
+      const maybeFirst = Object.values(metadataContainer || {})[0];
+      metadataArray = Array.isArray(maybeFirst) ? maybeFirst : [];
+    }
+
+    const names = metadataArray
+      .map((col) => col?.name)
+      .filter((name) => name && !GIS_GEOMETRY_COLUMN_NAMES.has(String(name).toLowerCase()));
+    return names.length ? names : null;
+  } catch (error) {
+    console.error(`Error fetching gisdata metadata for ${schema}.${table}:`, error);
+    return null;
+  }
+};
+
+const fetchMhcInventoryMuniForMunicipality = async (municipality, dispatchUpdate) => {
+  const token = import.meta.env.VITE_MAPC_API_TOKEN;
+  const schema = "mapc";
+  const table = "mhc_inventory_muni";
+  const columnList = (await fetchGisdataTableColumnNames(schema, table)) || ["municipal", "total", "release_date"];
+  const api = `${locations.BROWSER_API}?token=${token}&database=gisdata&schema=${schema}&table=${table}`;
+  const url = `${api}&columns=${columnList.join(",")}&filters=municipal~${municipality}&orderByColumn=release_date&orderByDirection=DESC&limit=1`;
+
+  const response = await fetch(url);
+  const responseBody = await response.text();
+  if (!response.ok) {
+    throw new Error(`HTTP error! status: ${response.status}`);
+  }
+  if (responseBody.toLowerCase().includes("not authorized")) {
+    dispatchUpdate([]);
+    return;
+  }
+
+  let payload = {};
+  try {
+    payload = responseBody ? JSON.parse(responseBody) : {};
+  } catch (error) {
+    console.error("Error parsing mhc_inventory_muni response:", error);
+    dispatchUpdate([]);
+    return;
+  }
+
+  dispatchUpdate(payload.rows || []);
+};
+
+const fetchMhcInventoryAreasMuniForMunicipality = async (municipality, dispatchUpdate) => {
+  const token = import.meta.env.VITE_MAPC_API_TOKEN;
+  const schema = "mapc";
+  const table = "mhc_area_muni";
+  const columnList = (await fetchGisdataTableColumnNames(schema, table))
+    || ["municipal", "total_acres", "release_date"];
+  const api = `${locations.BROWSER_API}?token=${token}&database=gisdata&schema=${schema}&table=${table}`;
+  const url = `${api}&columns=${columnList.join(",")}&filters=municipal~${municipality}&orderByColumn=release_date&orderByDirection=DESC&limit=1`;
+
+  const response = await fetch(url);
+  const responseBody = await response.text();
+  if (!response.ok) {
+    throw new Error(`HTTP error! status: ${response.status}`);
+  }
+  if (responseBody.toLowerCase().includes("not authorized")) {
+    dispatchUpdate([]);
+    return;
+  }
+
+  let payload = {};
+  try {
+    payload = responseBody ? JSON.parse(responseBody) : {};
+  } catch (error) {
+    console.error("Error parsing mhc_area_muni response:", error);
+    dispatchUpdate([]);
+    return;
+  }
+
+  const rows = payload.rows || [];
+  dispatchUpdate(rows);
+};
+
+const mhcInventoryMuniTable = {
+  columns: ["municipal", "total", "release_date"],
+  specialFetch: fetchMhcInventoryMuniForMunicipality,
+};
+
+const mhcInventoryAreasMuniTable = {
+  columns: ["municipal", "total_acres", "release_date"],
+  specialFetch: fetchMhcInventoryAreasMuniForMunicipality,
+};
+
+const mhcInventoryPointCountColumns = ["type", "use_type", "significan"];
+const mhcInventoryPointCountColors = Array.from(colors.CHART.EXTENDED.values());
+
+const mhcInventoryPointCountGroupBy = [
+  { key: "type", label: "TYPE" },
+  { key: "use_type", label: "USE TYPE", maxBars: 10 },
+  { key: "significan", label: "SIGNIFICANCE", maxBars: 10 },
+];
+
+const fetchMhcInventoryPointCountsForMunicipality = async (municipality, dispatchUpdate) => {
+  const token = import.meta.env.VITE_MAPC_API_TOKEN;
+  const schema = "mapc";
+  const table = "mhc_inventory_pt";
+  const api = `${locations.BROWSER_API}?token=${token}&database=gisdata&schema=${schema}&table=${table}`;
+  const url = `${api}&columns=${mhcInventoryPointCountColumns.join(",")}&filters=town_name~${municipality}`;
+
+  const response = await fetch(url);
+  const responseBody = await response.text();
+  if (!response.ok) {
+    throw new Error(`HTTP error! status: ${response.status}`);
+  }
+  if (responseBody.toLowerCase().includes("not authorized")) {
+    dispatchUpdate([]);
+    return;
+  }
+
+  let payload = {};
+  try {
+    payload = responseBody ? JSON.parse(responseBody) : {};
+  } catch (error) {
+    console.error("Error parsing mhc_inventory_pt response:", error);
+    dispatchUpdate([]);
+    return;
+  }
+
+  dispatchUpdate(payload.rows || []);
+};
+
+const mhcInventoryPointCountsTable = {
+  columns: mhcInventoryPointCountColumns,
+  specialFetch: fetchMhcInventoryPointCountsForMunicipality,
 };
 
 const eduAttainmentByRaceColumns = [
@@ -2517,6 +2773,220 @@ export default {
         let urlQueryParams = `&schema=tabular&table=b08301_means_transportation_to_work_by_residence_acs_m&columns=${selectList}`;
         urlQueryParams = `${urlQueryParams}&filters=muni_id:${rpaId}&orderByColumn=acs_year&orderbyDirection=DESC&limit=1`;
         return urlQueryParams;
+      },
+    },
+  },
+  "arts-culture": {
+    creative_employees: {
+      type: "profile-metric",
+      title: "Creative industry employees",
+      hideOuterTitle: true,
+      tables: {
+        "tabular.creative_economy_m": creativeEnterpriseTable,
+      },
+      source: "InfoGroup/Data Axle",
+      timeframe: creativeEnterpriseTimeframe,
+      datasetLinks: { "Creative Enterprises": 501 },
+      transformer: (tables) => {
+        const row = tables["tabular.creative_economy_m"]?.[0];
+        const rawValue = row?.ceemp;
+        if (rawValue == null || rawValue === "") return [{ displayValue: "" }];
+        const value = Number(rawValue);
+        if (!Number.isFinite(value)) return [{ displayValue: "" }];
+        return [{
+          displayValue: new Intl.NumberFormat("en-US", {
+            maximumFractionDigits: 0,
+          }).format(value),
+        }];
+      },
+    },
+    creative_employee_share: {
+      type: "profile-metric",
+      title: "Share of employees in creative industries",
+      hideOuterTitle: true,
+      tables: {
+        "tabular.creative_economy_m": creativeEnterpriseTable,
+      },
+      source: "InfoGroup/Data Axle",
+      timeframe: creativeEnterpriseTimeframe,
+      datasetLinks: { "Creative Enterprises": 501 },
+      transformer: (tables) => {
+        const row = tables["tabular.creative_economy_m"]?.[0];
+        const rawValue = row?.ceempl_sg;
+        if (rawValue == null || rawValue === "") return [{ displayValue: "" }];
+        const value = Number(rawValue);
+        if (!Number.isFinite(value)) return [{ displayValue: "" }];
+        return [{ displayValue: `${(value * 100).toFixed(1)}%` }];
+      },
+    },
+    industry_share: {
+      type: "stacked-bar",
+      title: "Creative Enterprises by Industry",
+      horizontalBandPadding: 0.12,
+      xAxis: {
+        label: "Industry",
+        format: format.string.default,
+        sort: (a, b) =>
+          creativeEnterpriseIndustryOrder.indexOf(a) - creativeEnterpriseIndustryOrder.indexOf(b),
+      },
+      yAxis: {
+        label: "Share of NEFA core creative industry enterprises",
+        format: (d) => (notNothing(d) ? `${(d * 100).toFixed(1)}%` : ""),
+      },
+      colors: creativeEnterpriseColors,
+      tables: {
+        "tabular.creative_economy_m": creativeEnterpriseTable,
+      },
+      source: "InfoGroup/Data Axle",
+      timeframe: creativeEnterpriseTimeframe,
+      datasetLinks: { "Creative Enterprises": 501 },
+      transformer: (tables, chart) => {
+        const row = tables["tabular.creative_economy_m"]?.[0];
+        if (!row) return [];
+
+        return creativeEnterpriseIndustries.map(([column, label], order) => ({
+          x: label,
+          y: Number(row[column]) || 0,
+          z: label,
+          color: chart.colors[column],
+          order,
+        }));
+      },
+    },
+    creative_core_employee_count: {
+      type: "line",
+      title: "Creative Economy Core Employee Count",
+      xAxis: { label: "Year", format: format.number.integer, useDataYears: true },
+      yAxis: {
+        label: "Core creative industry employees",
+        format: format.number.localeString,
+        min: 0,
+      },
+      tables: {
+        "tabular.creative_economy_m_ccoemploy_ts": creativeEnterpriseCoreEmployeeTimeseriesTable,
+      },
+      source: "InfoGroup/Data Axle",
+      timeframe: creativeEnterpriseTimeframeRange,
+      datasetLinks: { "Creative Enterprises (Municipal)": 501 },
+      transformer: (tables) => {
+        const rows = tables["tabular.creative_economy_m_ccoemploy_ts"];
+        if (!rows?.length) {
+          return [{ label: "Creative Economy Core Employee Count", values: [] }];
+        }
+        const values = rows
+          .map((row) => {
+            const year = Number(row.data_year);
+            const count = Number(row.ccoemploy);
+            if (!Number.isFinite(year) || !Number.isFinite(count)) return null;
+            return [year, count];
+          })
+          .filter(Boolean)
+          .sort((a, b) => a[0] - b[0]);
+        return [{ label: "Core employees", values }];
+      },
+    },
+    mhc_inventory_points: {
+      type: "profile-metric",
+      title: (municipality) => `Total count of historic inventory points in ${municipality}`,
+      hideOuterTitle: true,
+      tables: {
+        "mapc.mhc_inventory_muni": mhcInventoryMuniTable,
+      },
+      source: "MassGIS",
+      timeframe: mhcInventoryTimeframe,
+      transformer: (tables) => {
+        const row = tables["mapc.mhc_inventory_muni"]?.[0];
+        const rawValue = row?.total;
+        if (rawValue == null || rawValue === "") return [{ displayValue: "" }];
+        const value = Number(rawValue);
+        if (!Number.isFinite(value)) return [{ displayValue: "" }];
+        return [{
+          displayValue: new Intl.NumberFormat("en-US", {
+            maximumFractionDigits: 0,
+          }).format(value),
+        }];
+      },
+    },
+    mhc_inventory_areas: {
+      type: "profile-metric",
+      title: (municipality) => `Total Acres of Historic Inventory Areas in ${municipality}`,
+      hideOuterTitle: true,
+      tables: {
+        "mapc.mhc_area_muni": mhcInventoryAreasMuniTable,
+      },
+      source: "MassGIS",
+      timeframe: mhcInventoryTimeframe,
+      transformer: (tables) => {
+        const row = tables["mapc.mhc_area_muni"]?.[0];
+        const rawValue = row?.total_acres;
+        let displayValue = "";
+        if (rawValue != null && rawValue !== "") {
+          const value = Number(rawValue);
+          if (Number.isFinite(value)) {
+            displayValue = new Intl.NumberFormat("en-US", {
+              maximumFractionDigits: 1,
+              minimumFractionDigits: 0,
+            }).format(value);
+          }
+        }
+        return [{ displayValue }];
+      },
+    },
+    mhc_inventory_point_counts: {
+      type: "stacked-bar",
+      title: "Count of Historic Inventory Points by Type",
+      horizontalBandPadding: 0.12,
+      horizontalMinBarHeight: 32,
+      rotateHorizontalXTicks: true,
+      groupByOptions: mhcInventoryPointCountGroupBy,
+      defaultGroupBy: "type",
+      groupByTitle: (label) => `Count of Historic Inventory Points by ${label}`,
+      hideLegend: true,
+      xAxis: {
+        label: "TYPE",
+        format: format.string.default,
+      },
+      yAxis: {
+        label: "Count",
+        format: format.number.localeString,
+      },
+      tables: {
+        "mapc.mhc_inventory_pt": mhcInventoryPointCountsTable,
+      },
+      source: "MassGIS",
+      timeframe: mhcInventoryTimeframe,
+      transformer: (tables, chart) => {
+        const rows = tables["mapc.mhc_inventory_pt"];
+        const options = chart.groupByOptions || mhcInventoryPointCountGroupBy;
+        const groupBy = chart.groupBy || chart.defaultGroupBy || "type";
+        const option = options.find((entry) => entry.key === groupBy) || options[0];
+        const counts = countByField(rows, option.key, { maxBars: option.maxBars });
+        return counts.map(([label, count], order) => ({
+          x: label,
+          y: count,
+          z: label,
+          xOrder: order,
+          order,
+          color: mhcInventoryPointCountColors[order % mhcInventoryPointCountColors.length],
+        }));
+      },
+    },
+    mhc_inventory_point_type_pie: {
+      type: "pie",
+      title: "Percentage of Historic Inventory Points by Resource Type",
+      tables: {
+        "mapc.mhc_inventory_pt": mhcInventoryPointCountsTable,
+      },
+      source: "MassGIS",
+      timeframe: mhcInventoryTimeframe,
+      transformer: (tables) => {
+        const rows = tables["mapc.mhc_inventory_pt"];
+        return countByField(rows, "type").map(([label, count]) => ({
+          value: count,
+          label,
+          count,
+          y: count,
+        }));
       },
     },
   },

@@ -146,7 +146,12 @@ function buildFeatureDetails(props, {
 } = {}) {
   if (!props) return null;
   const rawValue = props.__mapValue;
-  const value = rawValue == null || rawValue === "" ? null : Number(rawValue);
+  const value =
+    rawValue == null || rawValue === ""
+      ? null
+      : typeof rawValue === "number" && Number.isFinite(rawValue)
+        ? rawValue
+        : rawValue;
 
   const municipalName = props.municipal || props.town || props.NAME || null;
   const formattedMunicipalName = municipalName
@@ -193,7 +198,7 @@ function buildFeatureDetails(props, {
 
   return {
     label,
-    value: Number.isFinite(value) ? value : null,
+    value,
     marginOfError,
     year: mapYear != null ? String(mapYear) : null,
     tractBoundary,
@@ -209,7 +214,7 @@ function buildRankingRows(features, { geographyType, geometryJoinKey, marginColu
       geometryJoinKey,
       marginColumn,
     });
-    if (!details || !Number.isFinite(details.value)) return;
+    if (!details || details.value == null || details.value === "") return;
     const key = String(feature.properties?.__mapKey ?? "");
     if (!key) return;
     rows.push({
@@ -237,15 +242,20 @@ function compareRankingRows(a, b, column, direction) {
 
   const aValue = a[column];
   const bValue = b[column];
-  const aMissing = aValue == null || !Number.isFinite(aValue);
-  const bMissing = bValue == null || !Number.isFinite(bValue);
+  const aMissing = aValue == null || aValue === "";
+  const bMissing = bValue == null || bValue === "";
   if (aMissing || bMissing) {
     if (aMissing && bMissing) {
       return String(a.label).localeCompare(String(b.label), undefined, { numeric: true, sensitivity: "base" });
     }
     return aMissing ? 1 : -1;
   }
-  if (aValue !== bValue) return (aValue - bValue) * dir;
+  if (aValue !== bValue) {
+    if (typeof aValue === "number" && typeof bValue === "number" && Number.isFinite(aValue) && Number.isFinite(bValue)) {
+      return (aValue - bValue) * dir;
+    }
+    return String(aValue).localeCompare(String(bValue), undefined, { numeric: true, sensitivity: "base" }) * dir;
+  }
   return String(a.label).localeCompare(String(b.label), undefined, { numeric: true, sensitivity: "base" });
 }
 
@@ -516,10 +526,10 @@ function DatasetMapPreview({
     const geometryRows =
       apiBoundaryGeojson?.features?.map((feature) => feature.properties).filter(Boolean) || [];
     const sampleRows = filteredRows.length ? filteredRows : geometryRows.length ? geometryRows : rows;
-    return getMappableColumns(columnKeys, sampleRows, geographyColumn, queryYearColumn).filter(
+    return getMappableColumns(columnKeys, sampleRows, geographyColumn, queryYearColumn, table).filter(
       (col) => !extraDimensionNames.has(col.name),
     );
-  }, [columnKeys, filteredRows, rows, apiBoundaryGeojson, geographyColumn, queryYearColumn, extraDimensionNames]);
+  }, [columnKeys, filteredRows, rows, apiBoundaryGeojson, geographyColumn, queryYearColumn, extraDimensionNames, table]);
 
   const activeVariable =
     mapVariable && mappableColumns.some((col) => col.name === mapVariable)
@@ -899,8 +909,8 @@ function DatasetMapPreview({
     [rows, activeVariable],
   );
   const mapValueKind = useMemo(
-    () => getMapVariableKind(mapVariableColumn, mapColumnValues),
-    [mapVariableColumn, mapColumnValues],
+    () => getMapVariableKind(mapVariableColumn, mapColumnValues, table),
+    [mapVariableColumn, mapColumnValues, table],
   );
   const categoryLabels = useMemo(() => {
     return (
@@ -955,6 +965,7 @@ function DatasetMapPreview({
           valueColumn: activeVariable,
           geographyType,
           selections: dimensionSelections,
+          valueKind: mapValueKind,
         });
         if (fromFeatures.size) return fromFeatures;
       }
@@ -965,6 +976,7 @@ function DatasetMapPreview({
         valueColumn: activeVariable,
         yearColumn: queryYearColumn,
         geographyType,
+        valueKind: mapValueKind,
       });
     }
 
@@ -975,6 +987,7 @@ function DatasetMapPreview({
         features: framedBaseGeojson?.features || [],
         valueColumn: activeVariable,
         geographyType,
+        valueKind: mapValueKind,
       });
       if (fromFeatures.size) return fromFeatures;
     }
@@ -986,6 +999,7 @@ function DatasetMapPreview({
       valueColumn: activeVariable,
       yearColumn: queryYearColumn,
       geographyType,
+      valueKind: mapValueKind,
     });
   }, [
     needsDimensionPicker,
@@ -997,6 +1011,7 @@ function DatasetMapPreview({
     activeVariable,
     queryYearColumn,
     geographyType,
+    mapValueKind,
     apiBoundaryGeojson,
     framedBaseGeojson,
     geometryReadyForSelectedYear,
@@ -1067,10 +1082,11 @@ function DatasetMapPreview({
       valueByGeography,
       geographyType,
       colorForValue: () => null,
+      valueKind: mapValueKind,
     }).features
       .map((feature) => feature.properties.__mapValue)
-      .filter((value) => value != null);
-  }, [framedBaseGeojson, valueByGeography, geographyType]);
+      .filter((value) => value != null && value !== "");
+  }, [framedBaseGeojson, valueByGeography, geographyType, mapValueKind]);
 
   const { colorForValue, legend, binningDescription } = useMemo(() => {
     const values = framedValues;
@@ -1099,8 +1115,9 @@ function DatasetMapPreview({
       moeByGeography,
       geographyType,
       colorForValue,
+      valueKind: mapValueKind,
     });
-  }, [framedBaseGeojson, valueByGeography, moeByGeography, geographyType, colorForValue]);
+  }, [framedBaseGeojson, valueByGeography, moeByGeography, geographyType, colorForValue, mapValueKind]);
 
   const drawnLegend = useMemo(
     () => filterLegendToDrawnFeatures(legend, paintedGeojson.features),

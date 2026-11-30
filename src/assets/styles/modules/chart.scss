@@ -67,6 +67,49 @@
     font-size: $font_size-small;
     font-weight: 700;
   }
+
+  &.PieChart {
+    .svg-wrapper {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      width: 100%;
+      overflow: visible;
+    }
+
+    svg {
+      display: block;
+      width: 100%;
+      max-width: 440px;
+      height: auto;
+      overflow: visible;
+    }
+  }
+
+  &.StackedBarChart--horizontal {
+    .svg-wrapper {
+      overflow: visible;
+      margin-bottom: 0.35rem;
+    }
+
+    .chart-container {
+      overflow: visible;
+    }
+
+    svg {
+      overflow: visible;
+
+      text.axis-label.x-axis-label {
+        font-size: 0.7rem;
+        line-height: 1.25;
+      }
+
+      text.axis-label.y-axis-label {
+        font-size: 0.7rem;
+      }
+    }
+  }
+
   svg {
     .axis {
       text {
@@ -161,6 +204,16 @@
 .chart-wrapper {
   flex: 1;
   max-width: calc(50% - 3em);
+
+  &.chart-wrapper--full-width {
+    width: 100%;
+    max-width: none;
+    flex: 1 1 100%;
+
+    &:first-child {
+      margin-right: 0;
+    }
+  }
 
   &.chart-wrapper--fund-revenue-breakdown {
     max-width: none;

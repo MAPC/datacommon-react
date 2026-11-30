@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo, useContext } from "react";
+import { useState, useEffect, useRef, useMemo, useContext, Children, cloneElement, isValidElement } from "react";
 import PropTypes from "prop-types";
 import styled from "styled-components";
 import { useSelector } from "react-redux";
@@ -9,6 +9,7 @@ import CopyChartImageButton from "../field/CopyChartImageButton";
 import CommunityValuesModal from "../field/CommunityValuesModal";
 import { communityMetricsForChart } from "../../constants/regionCommunityMetrics";
 import { MemberMunicipalitiesContext, chartAnchorId, muniProfileHref } from "../../utils/profileLinks";
+import { resolveChartTitle } from "../../utils/chartTitle";
 
 const ChartHeader = styled.div`
   display: flex;
@@ -78,6 +79,35 @@ const ViewButton = styled.button`
   }
 `;
 
+const GroupByToggle = styled.div`
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid rgba(85, 85, 85, 0.28);
+  border-radius: 5px;
+  overflow: hidden;
+  background: #fff;
+  margin: 0 0 1rem;
+`;
+
+const GroupByButton = styled.button`
+  border: none;
+  background: ${(props) => (props.$active ? "linear-gradient(90deg, #64c08d, #5aba8c)" : "#fff")};
+  color: ${(props) => (props.$active ? "#fff" : "#333")};
+  font-family: "skolar-sans-latin", Helvetica, sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 6px 10px;
+  cursor: pointer;
+
+  &:not(:last-child) {
+    border-right: 1px solid rgba(85, 85, 85, 0.22);
+  }
+
+  &:hover {
+    background: ${(props) => (props.$active ? "linear-gradient(90deg, #64c08d, #5aba8c)" : "rgba(68, 173, 137, 0.08)")};
+  }
+`;
+
 const makeSelectChartData = (tables, muni) =>
   createSelector([(state) => state.chart.cache], (cache) =>
     tables.reduce(
@@ -128,6 +158,7 @@ const normalizeTableKeyForMetadata = (tableKey) => {
 const ChartDetails = ({ chart, children, muni, onViewData, isSubregion, isRPAregion, displayName, hideButtons, wrapperClassName }) => {
   const [timeframe, setTimeframe] = useState(typeof chart.timeframe === 'string' ? chart.timeframe : 'Unknown');
   const [showCommunities, setShowCommunities] = useState(false);
+  const [groupBy, setGroupBy] = useState(chart.defaultGroupBy || chart.groupByOptions?.[0]?.key || "");
   const chartWrapperRef = useRef(null);
   const communityMetrics = isRPAregion ? communityMetricsForChart(chart) : null;
   const memberMunicipalities = useContext(MemberMunicipalitiesContext);
@@ -158,6 +189,30 @@ const ChartDetails = ({ chart, children, muni, onViewData, isSubregion, isRPAreg
   const chartData = useSelector(selectChartData);
   const tableName = Object.keys(chartData)[0];
   const data = chartData[tableName];
+
+  const resolvedChart = useMemo(() => {
+    const options = chart.groupByOptions;
+    if (!options?.length) return chart;
+    const option = options.find((entry) => entry.key === groupBy) || options[0];
+    return {
+      ...chart,
+      groupBy: option.key,
+      title: chart.groupByTitle ? chart.groupByTitle(option.label) : chart.title,
+      xAxis: {
+        ...(chart.xAxis || { label: option.label }),
+        label: option.label,
+      },
+    };
+  }, [chart, groupBy]);
+
+  const resolvedTitle = useMemo(
+    () => resolveChartTitle(resolvedChart, { muni, displayName, tableRow: data?.[0] }),
+    [resolvedChart, muni, displayName, data],
+  );
+
+  const chartChildren = Children.map(children, (child) => (
+    isValidElement(child) ? cloneElement(child, { chart: resolvedChart }) : child
+  ));
 
   // Add selector for subregion cache
   const selectSubregionCache = createSelector(
@@ -194,11 +249,11 @@ const ChartDetails = ({ chart, children, muni, onViewData, isSubregion, isRPAreg
   const handleViewData = () => {
     if (isSubregion) {
       // Use the cached aggregated data from subregion state
-      onViewData(subregionCache, chart.title, primaryTableKeyForMetadata);
+      onViewData(subregionCache, resolvedTitle, primaryTableKeyForMetadata);
     } else if (isRPAregion) {
-      onViewData(rpaCache, chart.title, primaryTableKeyForMetadata);
+      onViewData(rpaCache, resolvedTitle, primaryTableKeyForMetadata);
     } else {
-      onViewData(data, chart.title, primaryTableKeyForMetadata);
+      onViewData(data, resolvedTitle, primaryTableKeyForMetadata);
     }
   };
 
@@ -224,7 +279,7 @@ const ChartDetails = ({ chart, children, muni, onViewData, isSubregion, isRPAreg
       <ChartHeader className={headerClassName}>
         {hideOuterTitle ? (
           <ScreenReaderOnlyTitle className="chart__title">
-            {chart.title || "Chart Title"}
+            {resolvedTitle || "Chart Title"}
             {(isSubregion || isRPAregion) ? " (Aggregated)" : ""}
           </ScreenReaderOnlyTitle>
         ) : (
@@ -233,7 +288,7 @@ const ChartDetails = ({ chart, children, muni, onViewData, isSubregion, isRPAreg
             hideButtons={hideButtons}
             isGauge={isGauge}
           >
-            {chart.title || "Chart Title"}
+            {resolvedTitle || "Chart Title"}
             {(isSubregion || isRPAregion) && " (Aggregated)"}
           </ChartTitle>
         )}
@@ -280,7 +335,7 @@ const ChartDetails = ({ chart, children, muni, onViewData, isSubregion, isRPAreg
               </ViewButton>
             )}
             <DownloadChartButton 
-              chart={chart} 
+              chart={resolvedChart} 
               muni={muni} 
               isSubregion={isSubregion} 
               isRPAregion={isRPAregion}
@@ -288,7 +343,7 @@ const ChartDetails = ({ chart, children, muni, onViewData, isSubregion, isRPAreg
             />
             <DownloadChartImageButton 
               chartRef={chartWrapperRef}
-              chartTitle={chart.title || 'Chart'}
+              chartTitle={resolvedTitle || 'Chart'}
               muni={muni}
               isSubregion={isSubregion}
               isRPAregion={isRPAregion}
@@ -297,13 +352,28 @@ const ChartDetails = ({ chart, children, muni, onViewData, isSubregion, isRPAreg
             />
             <CopyChartImageButton
               chartRef={chartWrapperRef}
-              chartTitle={chart.title || 'Chart'}
+              chartTitle={resolvedTitle || 'Chart'}
               hideTitle={hideOuterTitle}
             />
           </ButtonGroup>
         )}
       </ChartHeader>
-      {children}
+      {chart.groupByOptions?.length ? (
+        <GroupByToggle role="group" aria-label="Group historic inventory counts by">
+          {chart.groupByOptions.map((option) => (
+            <GroupByButton
+              key={option.key}
+              type="button"
+              $active={resolvedChart.groupBy === option.key}
+              aria-pressed={resolvedChart.groupBy === option.key}
+              onClick={() => setGroupBy(option.key)}
+            >
+              {option.label}
+            </GroupByButton>
+          ))}
+        </GroupByToggle>
+      ) : null}
+      {chartChildren}
       {chart.caveat ? (
         <div className="caveat">
           Caveat:
@@ -357,7 +427,7 @@ const ChartDetails = ({ chart, children, muni, onViewData, isSubregion, isRPAreg
         <CommunityValuesModal
           show={showCommunities}
           onClose={() => setShowCommunities(false)}
-          title={chart.title || "Chart"}
+          title={resolvedTitle || "Chart"}
           config={communityMetrics}
           regionId={muni}
           regionRows={rpaCache}
@@ -370,7 +440,7 @@ const ChartDetails = ({ chart, children, muni, onViewData, isSubregion, isRPAreg
 
 ChartDetails.propTypes = {
   chart: PropTypes.shape({
-    title: PropTypes.string,
+    title: PropTypes.oneOfType([PropTypes.string, PropTypes.func]),
     hideOuterTitle: PropTypes.bool,
     source: PropTypes.string,
     timeframe: PropTypes.oneOfType([
@@ -379,6 +449,13 @@ ChartDetails.propTypes = {
     ]),
     datasetLinks: PropTypes.object,
     tables: PropTypes.object.isRequired,
+    groupByOptions: PropTypes.arrayOf(PropTypes.shape({
+      key: PropTypes.string.isRequired,
+      label: PropTypes.string.isRequired,
+      maxBars: PropTypes.number,
+    })),
+    defaultGroupBy: PropTypes.string,
+    groupByTitle: PropTypes.func,
   }).isRequired,
   muni: PropTypes.string.isRequired,
   onViewData: PropTypes.func.isRequired,
