@@ -1361,6 +1361,23 @@ function scaleFromInclusiveRanges(ranges, format, description, ramp = CHOROPLETH
 }
 
 /**
+ * Proportion fields use unit "%" but are often stored 0–1; ACS / share columns may already be 0–100.
+ */
+export function valueForPercentDisplay(n, unit) {
+  if (unit !== "%" || !Number.isFinite(n)) return n;
+  if (Math.abs(n) <= 1) return n * 100;
+  return n;
+}
+
+function formatQuantitativeMapNumber(n, unit) {
+  const display = valueForPercentDisplay(n, unit);
+  const formatted = new Intl.NumberFormat("en-US", {
+    maximumFractionDigits: Math.abs(display) >= 100 ? 0 : 2,
+  }).format(display);
+  return unit === "%" ? `${formatted}%` : formatted;
+}
+
+/**
  * Infer a display unit from column metadata / naming.
  * Metadata has no dedicated unit field; ACS aliases often use "% …" or end in `_p`.
  */
@@ -1372,9 +1389,11 @@ export function getColumnUnit(column) {
 
   if (
     /_p$/i.test(name) ||
+    /_(?:sg|sr)$/i.test(name) ||
     alias.startsWith("%") ||
     /\bpercent(?:age)?\b/i.test(alias) ||
-    /\bpercent(?:age)?\b/i.test(details)
+    /\bpercent(?:age)?\b/i.test(details) ||
+    /\bshare\b/i.test(alias)
   ) {
     return "%";
   }
@@ -1412,12 +1431,7 @@ export function buildChoroplethScale(
     };
   }
 
-  const format = (n) => {
-    const formatted = new Intl.NumberFormat("en-US", {
-      maximumFractionDigits: Math.abs(n) >= 100 ? 0 : 2,
-    }).format(n);
-    return unit === "%" ? `${formatted}%` : formatted;
-  };
+  const format = (n) => formatQuantitativeMapNumber(n, unit);
 
   const domainMin = numeric[0];
   const domainMax = numeric[numeric.length - 1];
@@ -2024,10 +2038,7 @@ export function formatMapValue(value, unit = null, { kind = "quantitative", cate
     return categoryLabel(value, kind, categoryLabels);
   }
   if (!Number.isFinite(value)) return "—";
-  const formatted = new Intl.NumberFormat("en-US", {
-    maximumFractionDigits: Math.abs(value) >= 100 ? 0 : 2,
-  }).format(value);
-  return unit === "%" ? `${formatted}%` : formatted;
+  return formatQuantitativeMapNumber(value, unit);
 }
 
 /**

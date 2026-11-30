@@ -4,7 +4,14 @@ import * as d3 from "d3";
 
 import colors from "../../constants/colors";
 import { chartSourceIsAcs } from "../../constants/charts";
-import { drawLegend, maxTextToMargin, MIN_BAR_POINTER_TARGET, sortKeys, splitPhrase } from "../../utils/charts";
+import {
+  applyChartSvgTextTypography,
+  drawLegend,
+  maxTextToMargin,
+  MIN_BAR_POINTER_TARGET,
+  sortKeys,
+  splitPhrase,
+} from "../../utils/charts";
 import { isArray } from "vega";
 
 const primaryColors = Array.from(colors.CHART.PRIMARY.values());
@@ -144,13 +151,38 @@ const StackedBarChart = (props) => {
     }
 
     // Measure data and calculate size and margins
+    const horizontalLabelWrap =
+      props.chart?.horizontalCategoryLabelWrap ??
+      props.chart?.leftLabelMax ??
+      LEFT_LABEL_MAX;
+    const alwaysWrapHorizontalLabels = Boolean(props.chart?.alwaysWrapHorizontalCategoryLabels);
+
+    const categoryLabelText = (d) =>
+      (props.xAxis.format ? props.xAxis.format(d.x) : String(d.x));
+
     const maxLeftLabel = props.horizontal
-      ? props.data.reduce((acc, d) => Math.max(acc, props.xAxis.format ? props.xAxis.format(d.x).length : String(d.x).length), 0)
+      ? props.data.reduce((acc, d) => Math.max(acc, categoryLabelText(d).length), 0)
       : props.data.reduce((acc, d) => Math.max(acc, props.yAxis.format ? props.yAxis.format(d.y).length : String(d.y).length), 0);
 
+    const maxWrappedLabelLine = props.horizontal
+      ? props.data.reduce((acc, d) => {
+          const lines = splitPhrase(categoryLabelText(d), horizontalLabelWrap);
+          const longest = lines.reduce((lineMax, line) => Math.max(lineMax, line.length), 0);
+          return Math.max(acc, longest);
+        }, 0)
+      : 0;
+
     const categoryCount = new Set(props.data.map((d) => d.x)).size;
-    const clippedMaxLeftLabel = props.horizontal && maxLeftLabel > LEFT_LABEL_MAX ? LEFT_LABEL_MAX : maxLeftLabel;
-    const bonusLeftMargin = maxTextToMargin(clippedMaxLeftLabel, 12);
+    const clippedMaxLeftLabel =
+      props.horizontal && !alwaysWrapHorizontalLabels && maxLeftLabel > LEFT_LABEL_MAX
+        ? LEFT_LABEL_MAX
+        : maxLeftLabel;
+    const marginLabelChars = props.horizontal
+      ? alwaysWrapHorizontalLabels
+        ? maxWrappedLabelLine
+        : clippedMaxLeftLabel
+      : clippedMaxLeftLabel;
+    const bonusLeftMargin = maxTextToMargin(marginLabelChars, 12);
     const rotateVerticalXTicks = !props.horizontal && categoryCount > 4;
     const rotateHorizontalXTicks = props.horizontal && Boolean(props.chart?.rotateHorizontalXTicks);
 
@@ -228,7 +260,21 @@ const StackedBarChart = (props) => {
       data.sort((a, b) => props.xAxis.sort(a.x, b.x));
     }
 
-    const horizontalMinBarHeight = props.chart?.horizontalMinBarHeight;
+    const shouldWrapCategoryLabels =
+      props.horizontal &&
+      (alwaysWrapHorizontalLabels || clippedMaxLeftLabel === LEFT_LABEL_MAX);
+    let maxCategoryLabelRows = 1;
+    if (shouldWrapCategoryLabels) {
+      maxCategoryLabelRows = props.data.reduce((acc, d) => {
+        const rows = splitPhrase(categoryLabelText(d), horizontalLabelWrap);
+        return Math.max(acc, rows.length || 1);
+      }, 1);
+    }
+    const labelRowHeight = 15;
+    const horizontalMinBarHeight = Math.max(
+      props.chart?.horizontalMinBarHeight || 0,
+      shouldWrapCategoryLabels ? maxCategoryLabelRows * labelRowHeight + 10 : 0,
+    );
     if (props.horizontal && horizontalMinBarHeight && data.length) {
       const bandPadding = props.chart?.horizontalBandPadding ?? 0.5;
       const plotMin =
@@ -601,12 +647,10 @@ const StackedBarChart = (props) => {
     }
 
     const yAxisG = g.append("g").attr("class", "axis axis-y").call(yAxis.tickSize(0));
-    const shouldWrapCategoryLabels =
-      props.horizontal && clippedMaxLeftLabel === LEFT_LABEL_MAX;
     if (shouldWrapCategoryLabels) {
       yAxisG.selectAll("text").each(function () {
         const text = d3.select(this);
-        const rows = splitPhrase(text.text(), LEFT_LABEL_MAX);
+        const rows = splitPhrase(text.text(), horizontalLabelWrap);
         if (!rows || rows.length <= 1) return;
         text.text(null);
         rows.forEach((row, i) => {
@@ -632,6 +676,7 @@ const StackedBarChart = (props) => {
       .attr("transform", "rotate(-90)")
       .attr("dy", "1em")
       .attr("font-size", "12px")
+      .attr("font-weight", 700)
       .style("text-anchor", "middle")
       .text(yAxisLabelText);
 
@@ -645,6 +690,7 @@ const StackedBarChart = (props) => {
       .attr("x", width / 2 + margin.left)
       .attr("y", Math.min(chartHeight - 6, xAxisLabelY))
       .attr("font-size", "12px")
+      .attr("font-weight", 700)
       .style("text-anchor", "middle");
 
     if (props.horizontal && bottomAxisLabelLines.length > 1) {
@@ -682,6 +728,8 @@ const StackedBarChart = (props) => {
     } else if (legendContainerRef.current) {
       d3.select(legendContainerRef.current).selectAll("*").remove();
     }
+
+    applyChartSvgTextTypography(svgRef.current);
   }, [props.chart, props.horizontal, props.data, props.height, props.width, props.wrapLeftLabel, props.xAxis, props.yAxis, xAxisLabel]);
 
   const renderBlankChart = () => {
@@ -750,6 +798,13 @@ StackedBarChart.propTypes = {
   height: PropTypes.number,
   isSubregion: PropTypes.bool,
   isRPAregion: PropTypes.bool,
+  chart: PropTypes.shape({
+    methodology: PropTypes.string,
+    groupBy: PropTypes.string,
+    hideLegend: PropTypes.bool,
+    alwaysWrapHorizontalCategoryLabels: PropTypes.bool,
+    horizontalCategoryLabelWrap: PropTypes.number,
+  }),
 };
 
 export default StackedBarChart;

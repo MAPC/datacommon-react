@@ -26,6 +26,8 @@ import TreeMap from "../containers/visualizations/TreeMap";
 import MunicipalFinanceOverridesMap from "./visualizations/MunicipalFinanceOverridesMap";
 import MhcInventoryMap from "./visualizations/MhcInventoryMap";
 import CulturalEntertainmentParcelsMap from "./visualizations/CulturalEntertainmentParcelsMap";
+import DatasetMapPreview from "./partials/DatasetMapPreview";
+import { municipalityFrameValue, resolveTableGeographyColumn } from "../utils/datasetMapPreview";
 import DownloadAllChartsButton from "./field/DownloadAllChartsButton";
 import DataTableModal from "./field/DataTableModal";
 import { store } from "../store";
@@ -71,6 +73,13 @@ const CommunityProfilesView = ({ name, municipalFeature, muniSlug }) => {
   const [loadingLinks, setLoadingLinks] = useState(true);
   const [muniLinks, setMuniLinks] = useState([]);
   const [activeTab, setActiveTab] = useState(tab || "demographics");
+  const creativeCtMapConfig = charts["arts-culture"].industry_share_map_config;
+  const [creativeCtMapState, setCreativeCtMapState] = useState(null);
+  const [creativeCtMapLoading, setCreativeCtMapLoading] = useState(false);
+  const [creativeCtMapVariable, setCreativeCtMapVariable] = useState(
+    creativeCtMapConfig.defaultMapVariable,
+  );
+  const [creativeCtGeoFrame, setCreativeCtGeoFrame] = useState(null);
   const [modalConfig, setModalConfig] = useState({
     show: false,
     data: null,
@@ -164,6 +173,70 @@ const CommunityProfilesView = ({ name, municipalFeature, muniSlug }) => {
   useEffect(() => {
     getChartsForTab(activeTab).forEach((chart) => dispatch(fetchChartData({ chartInfo: chart, municipality: muni })));
   }, [activeTab, muni, dispatch]);
+
+  useEffect(() => {
+    if (activeTab !== "arts-culture" || muniId == null || !name) {
+      return undefined;
+    }
+
+    const cfg = creativeCtMapConfig;
+    const apiMuniName =
+      muni?.toLowerCase() === "manchester-by-the-sea"
+        ? "Manchester-by-the-Sea"
+        : String(name).replace("-", " ");
+
+    let cancelled = false;
+    setCreativeCtMapLoading(true);
+    setCreativeCtGeoFrame(municipalityFrameValue(muniId));
+
+    const token = import.meta.env.VITE_MAPC_API_TOKEN;
+    const tableUrl = `/api?token=${token}&database=${cfg.database}&schema=${cfg.schema}&table=${cfg.table}&filters=municipal~${encodeURIComponent(apiMuniName)}&orderByColumn=${cfg.queryYearColumn}&orderByDirection=DESC&limit=5000`;
+    const metaUrl = `/api/metadata?token=${token}&database=${cfg.database}&schema=${cfg.schema}&table=${cfg.table}&useNewMetadata=true`;
+
+    Promise.all([axios.get(tableUrl), axios.get(metaUrl)])
+      .then(([tableResp, metaResp]) => {
+        if (cancelled) return;
+        const rows = tableResp.data?.rows || [];
+        const metadata = Object.values(metaResp.data || {})[0] || [];
+        const columnKeys = metadata
+          .filter((col) => rows[0] && Object.keys(rows[0]).includes(col.name))
+          .filter((col) => col.name !== "seq_id" && col.name !== "shape");
+
+        const years = [
+          ...new Set(
+            rows
+              .map((row) => row[cfg.queryYearColumn])
+              .filter((year) => year != null && year !== ""),
+          ),
+        ].sort((a, b) => Number(b) - Number(a) || String(b).localeCompare(String(a)));
+
+        const geographyColumn = resolveTableGeographyColumn(rows[0]);
+        const geoValues = geographyColumn
+          ? [...new Set(rows.map((row) => row[geographyColumn]).filter(Boolean))]
+          : [apiMuniName];
+
+        setCreativeCtMapState({
+          rows,
+          columnKeys,
+          queryYearColumn: cfg.queryYearColumn,
+          selectedYears: years.length ? [years[0]] : [],
+          geographyColumn,
+          selectedGeographies: geoValues.length ? geoValues : [apiMuniName],
+          availableGeographies: geoValues,
+        });
+      })
+      .catch((error) => {
+        console.error("Error loading creative economy tract map", error);
+        if (!cancelled) setCreativeCtMapState(null);
+      })
+      .finally(() => {
+        if (!cancelled) setCreativeCtMapLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, muniId, name, muni, creativeCtMapConfig]);
 
   // Deep links like /profile/:muni/:tab#chart-race-and-ethnicity scroll to that chart.
   // Re-runs once the async description loads because it shifts the charts down.
@@ -770,6 +843,36 @@ const CommunityProfilesView = ({ name, municipalFeature, muniSlug }) => {
                 >
                   <LineChart chart={charts["arts-culture"].creative_core_employee_count} muni={muni} />
                 </ChartDetails>
+              </div>
+              <div className="tab__row tab__row--full-width-map">
+                <div className="datasets profile-creative-economy-ct-map">
+                  <h4 className="chart__title profile-creative-economy-ct-map__title">
+                    {creativeCtMapConfig.title}
+                  </h4>
+                  {creativeCtMapLoading ? <Spinner /> : null}
+                  {creativeCtMapState && !creativeCtMapLoading ? (
+                    <DatasetMapPreview
+                      rows={creativeCtMapState.rows}
+                      columnKeys={creativeCtMapState.columnKeys}
+                      queryYearColumn={creativeCtMapState.queryYearColumn}
+                      selectedYears={creativeCtMapState.selectedYears}
+                      geographyColumn={creativeCtMapState.geographyColumn}
+                      selectedGeographies={creativeCtMapState.selectedGeographies}
+                      availableGeographies={creativeCtMapState.availableGeographies}
+                      geographyType={creativeCtMapConfig.geographyType}
+                      mapVariable={creativeCtMapVariable}
+                      onMapVariableChange={setCreativeCtMapVariable}
+                      geographicFrame={creativeCtGeoFrame}
+                      onGeographicFrameChange={setCreativeCtGeoFrame}
+                      title={creativeCtMapConfig.title}
+                      source={creativeCtMapConfig.source}
+                      datasetId={creativeCtMapConfig.datasetId}
+                      database={creativeCtMapConfig.database}
+                      schema={creativeCtMapConfig.schema}
+                      table={creativeCtMapConfig.table}
+                    />
+                  ) : null}
+                </div>
               </div>
               {muniId != null ? (
                 <div className="tab__row tab__row--full-width-map">

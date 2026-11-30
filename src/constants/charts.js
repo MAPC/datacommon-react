@@ -283,10 +283,28 @@ const mhcInventoryAreasMuniTable = {
 const mhcInventoryPointCountColumns = ["type", "use_type", "significan"];
 const mhcInventoryPointCountColors = Array.from(colors.CHART.EXTENDED.values());
 
+const mhcInventoryPointCountMethodologyBase =
+  "Counts Massachusetts Historical Commission inventory points in the selected municipality. When a point lists multiple values for the selected attribute, separated by semicolons in the source data, it is counted once toward each value.";
+const mhcInventoryPointCountMethodologyTopTen =
+  "The ten categories with the largest counts are shown; remaining categories are grouped as Other.";
+
 const mhcInventoryPointCountGroupBy = [
-  { key: "type", label: "TYPE" },
-  { key: "use_type", label: "USE TYPE", maxBars: 10 },
-  { key: "significan", label: "SIGNIFICANCE", maxBars: 10 },
+  {
+    key: "type",
+    label: "TYPE"
+  },
+  {
+    key: "use_type",
+    label: "USE TYPE",
+    maxBars: 10,
+    methodology: `${mhcInventoryPointCountMethodologyBase} ${mhcInventoryPointCountMethodologyTopTen}`,
+  },
+  {
+    key: "significan",
+    label: "SIGNIFICANCE",
+    maxBars: 10,
+    methodology: `${mhcInventoryPointCountMethodologyBase} ${mhcInventoryPointCountMethodologyTopTen}`,
+  },
 ];
 
 const fetchMhcInventoryPointCountsForMunicipality = async (municipality, dispatchUpdate) => {
@@ -2853,6 +2871,17 @@ export default {
         }));
       },
     },
+    industry_share_map_config: {
+      title: "Creative enterprises",
+      database: "ds",
+      schema: "tabular",
+      table: "creative_economy_ct",
+      queryYearColumn: "data_year",
+      geographyType: "census_tracts",
+      defaultMapVariable: "ceestb",
+      datasetId: 501,
+      source: "InfoGroup/Data Axle",
+    },
     creative_core_employee_count: {
       type: "line",
       title: "Creative Economy Core Employee Count",
@@ -2937,6 +2966,8 @@ export default {
       title: "Count of Historic Inventory Points by Type",
       horizontalBandPadding: 0.12,
       horizontalMinBarHeight: 32,
+      alwaysWrapHorizontalCategoryLabels: true,
+      horizontalCategoryLabelWrap: 42,
       rotateHorizontalXTicks: true,
       groupByOptions: mhcInventoryPointCountGroupBy,
       defaultGroupBy: "type",
