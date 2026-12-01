@@ -80,6 +80,7 @@ const jobNameToGithubLinkMap = {
   repair_muni_names: 'https://github.com/MAPC/data-validation/blob/main/repair/repair_muni_names.py',
   validate_aggregations: 'https://github.com/MAPC/data-validation/blob/main/validation/validate_aggregations.py',
   validate_muni_names: 'https://github.com/MAPC/data-validation/blob/main/validation/validate_muni_names.py',
+  remove_logrecno_column_from_acs: 'https://github.com/MAPC/data-validation/blob/main/repair/remove_logrecno_column_from_acs.py',
 };
 
 
@@ -127,6 +128,8 @@ const AdminListJobsPage = () => {
       return `Errors found: ${errorCountIsNum ? jobRow.metadata?.error_count : 'unknown'}`;
     } else if (jobRow.job_name === 'repair_muni_names') {
       return `Errors detected: ${jobRow.metadata?.errors_detected}, Errors fixed: ${jobRow.metadata?.errors_fixed}`;
+    } else if (jobRow.job_name === 'remove_logrecno_column_from_acs') {
+      return `Tables updated: ${jobRow.metadata?.columns_deleted}`
     }
   };
 
@@ -152,6 +155,13 @@ const AdminListJobsPage = () => {
           <div>{`Tables checked: ${jobRow.metadata?.tables_checked}`}</div>
         </>
       );
+    } else if (jobRow.job_name === 'remove_logrecno_column_from_acs') {
+      return (
+        <>
+          <div>{`Tables checked: ${jobRow.metadata?.tables_scanned}`}</div>
+          <div>{`Tables updated: ${jobRow.metadata?.columns_deleted}`}</div>
+        </>
+      );
     }
   };
 
@@ -173,10 +183,10 @@ const AdminListJobsPage = () => {
               <JobsTableCell style={{ minWidth: '120px' }}>
                 Status
               </JobsTableCell>
-              <JobsTableCell style={{ minWidth: '180px' }}>
+              <JobsTableCell style={{ minWidth: '185px' }}>
                 Started at
               </JobsTableCell>
-              <JobsTableCell style={{ minWidth: '180px' }}>
+              <JobsTableCell style={{ minWidth: '185px' }}>
                 Finished at
               </JobsTableCell>
               <JobsTableCell style={{ minWidth: '300px' }}>
