@@ -38,6 +38,7 @@
     background-color: transparent;
     padding: 0 4em;
     margin-bottom: 1.5em;
+    z-index: auto; // by default the header tag has a z-index of 30.
     h2 {
       font-size: $font_size-large;
       margin: 0;
