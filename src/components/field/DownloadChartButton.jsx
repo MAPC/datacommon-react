@@ -89,6 +89,15 @@ export default function DownloadChartButton({ chart, muni, isSubregion, isRPAreg
         return;
       }
 
+      if (typeof chart.filterViewData === "function") {
+        data = chart.filterViewData(data, chart);
+      }
+
+      if (!data?.length) {
+        console.error("No data available for the selected municipality.");
+        return;
+      }
+
       // Convert data to CSV
       const headers = Object.keys(data[0]);
       let firstRow;

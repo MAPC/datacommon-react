@@ -85,7 +85,14 @@ const creativeEnterpriseIndustries = [
   ["wholesa_sg", "Wholesale Art Stores"],
 ];
 
+const creativeEnterpriseShareColumn = (shareColumn) => shareColumn.replace(/_sg$/, "");
+
 const creativeEnterpriseIndustryOrder = creativeEnterpriseIndustries.map(([, label]) => label);
+
+const creativeEnterpriseShareColumns = new Set(creativeEnterpriseIndustries.map(([column]) => column));
+const creativeEnterpriseCountColumns = new Set(
+  creativeEnterpriseIndustries.map(([column]) => creativeEnterpriseShareColumn(column)),
+);
 
 const creativeEnterpriseColors = Object.fromEntries(
   creativeEnterpriseIndustries.map(([column], index) => {
@@ -94,12 +101,74 @@ const creativeEnterpriseColors = Object.fromEntries(
   }),
 );
 
+const creativeEnterpriseIndustryValueModes = [
+  {
+    key: "percent",
+    label: "Percent",
+    toggleTitle: "Show share of creative enterprises by industry (percent)",
+    yAxis: {
+      label: "Share (%)",
+      format: (d) => (notNothing(d) ? `${(d * 100).toFixed(1)}%` : ""),
+    },
+  },
+  {
+    key: "count",
+    label: "Count",
+    toggleTitle: "Show number of creative enterprises by industry",
+    yAxis: {
+      label: "Count",
+      format: format.number.localeString,
+    },
+  },
+];
+
+const creativeEnterpriseIndustryMetricTransformer = (tables, chart) => {
+  const row = tables["tabular.creative_economy_m"]?.[0];
+  if (!row) return [];
+
+  const valueMode = chart.valueMode || chart.defaultValueMode || "percent";
+  return creativeEnterpriseIndustries.map(([shareColumn, label]) => {
+    const dataColumn =
+      valueMode === "count" ? creativeEnterpriseShareColumn(shareColumn) : shareColumn;
+    const raw = Number(row[dataColumn]);
+    const hasValue = Number.isFinite(raw);
+    let displayValue = "";
+    if (hasValue) {
+      displayValue =
+        valueMode === "percent"
+          ? `${(raw * 100).toFixed(1)}%`
+          : new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(raw);
+    }
+    return {
+      title: label,
+      displayValue,
+      showValue: hasValue,
+    };
+  });
+};
+
+const filterCreativeEnterpriseViewData = (rows, chart) => {
+  if (!rows?.length) return rows;
+  const valueMode = chart.valueMode || chart.defaultValueMode || "percent";
+  const keepBase = new Set(["municipal", "data_year", "ceemp", "ceempl_sg"]);
+  return rows.map((row) =>
+    Object.fromEntries(
+      Object.entries(row).filter(([key]) => {
+        if (keepBase.has(key)) return true;
+        if (valueMode === "percent") return creativeEnterpriseShareColumns.has(key);
+        return creativeEnterpriseCountColumns.has(key);
+      }),
+    ),
+  );
+};
+
 const creativeEnterpriseColumns = [
   "municipal",
   "data_year",
   "ceemp",
   "ceempl_sg",
   ...creativeEnterpriseIndustries.map(([column]) => column),
+  ...creativeEnterpriseIndustries.map(([column]) => creativeEnterpriseShareColumn(column)),
 ];
 
 const creativeEnterpriseTable = {
@@ -2840,17 +2909,23 @@ export default {
     industry_share: {
       type: "stacked-bar",
       title: "Creative Enterprises by Industry",
+      showBarEndLabels: true,
       horizontalBandPadding: 0.12,
+      hideLegend: true,
+      columnsPerRow: 4,
+      metricTransformer: creativeEnterpriseIndustryMetricTransformer,
+      valueModeOptions: creativeEnterpriseIndustryValueModes,
+      defaultValueMode: "percent",
+      valueModeCompact: true,
+      valueModeToggleAriaLabel: "Creative enterprises by industry: percent or count",
+      filterViewData: filterCreativeEnterpriseViewData,
       xAxis: {
         label: "Industry",
         format: format.string.default,
         sort: (a, b) =>
           creativeEnterpriseIndustryOrder.indexOf(a) - creativeEnterpriseIndustryOrder.indexOf(b),
       },
-      yAxis: {
-        label: "Share of NEFA core creative industry enterprises",
-        format: (d) => (notNothing(d) ? `${(d * 100).toFixed(1)}%` : ""),
-      },
+      yAxis: creativeEnterpriseIndustryValueModes[0].yAxis,
       colors: creativeEnterpriseColors,
       tables: {
         "tabular.creative_economy_m": creativeEnterpriseTable,
@@ -2862,13 +2937,18 @@ export default {
         const row = tables["tabular.creative_economy_m"]?.[0];
         if (!row) return [];
 
-        return creativeEnterpriseIndustries.map(([column, label], order) => ({
-          x: label,
-          y: Number(row[column]) || 0,
-          z: label,
-          color: chart.colors[column],
-          order,
-        }));
+        const valueMode = chart.valueMode || chart.defaultValueMode || "percent";
+        return creativeEnterpriseIndustries.map(([shareColumn, label], order) => {
+          const dataColumn =
+            valueMode === "count" ? creativeEnterpriseShareColumn(shareColumn) : shareColumn;
+          return {
+            x: label,
+            y: Number(row[dataColumn]) || 0,
+            z: label,
+            color: chart.colors[shareColumn],
+            order,
+          };
+        });
       },
     },
     industry_share_map_config: {

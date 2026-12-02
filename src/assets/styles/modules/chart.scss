@@ -313,3 +313,7 @@
 .chart-wrapper:has(.chart.GaugeChart) .metadata {
   margin-top: 0 !important;
 }
+
+.chart-metric-toolbar {
+  margin-bottom: 0.5rem;
+}

@@ -195,8 +195,30 @@ const StackedBarChart = (props) => {
         ? splitPhrase(bottomAxisLabelText, 34)
         : [];
 
+    const showBarEndLabels = props.horizontal && props.chart?.showBarEndLabels;
+    const formatBarEndLabel = (value) => {
+      if (props.yAxis?.format) return props.yAxis.format(value);
+      if (typeof value === "number" && value <= 1) return d3.format(".1%")(value);
+      return d3.format(",")(value);
+    };
+
+    let bonusRightMargin = 0;
+    if (showBarEndLabels) {
+      const totalsByX = props.data.reduce((acc, row) => {
+        const y = Number(row.y);
+        if (Number.isFinite(y)) acc[row.x] = (acc[row.x] || 0) + y;
+        return acc;
+      }, {});
+      const maxLabelLen = Object.values(totalsByX).reduce(
+        (acc, total) => Math.max(acc, String(formatBarEndLabel(total)).length),
+        0,
+      );
+      bonusRightMargin = maxTextToMargin(maxLabelLen, 11) + 8;
+    }
+
     const margin = Object.assign({}, defaultMargin, {
       left: defaultMargin.left + (bonusLeftMargin || 15),
+      right: defaultMargin.right + bonusRightMargin,
       bottom: props.horizontal
         ? defaultMargin.bottom +
           12 +
@@ -628,6 +650,23 @@ const StackedBarChart = (props) => {
         .on("mousemove", stackedBarMove)
         .on("mouseout", stackedBarLeave);
     });
+
+    if (showBarEndLabels) {
+      const barTotal = (row) => keys.reduce((sum, key) => sum + (Number(row[key]) || 0), 0);
+
+      g.selectAll("text.bar-end-label")
+        .data(data)
+        .join("text")
+        .attr("class", "bar-end-label")
+        .attr("x", (d) => xScale(barTotal(d)) + 4)
+        .attr("y", (d) => yScale(d.x) + yScale.bandwidth() / 2)
+        .attr("dy", "0.35em")
+        .attr("text-anchor", "start")
+        .attr("font-size", "11px")
+        .attr("fill", "#333")
+        .attr("pointer-events", "none")
+        .text((d) => formatBarEndLabel(barTotal(d)));
+    }
 
     // Add axes with proper formatting
     const xAxis = props.horizontal
