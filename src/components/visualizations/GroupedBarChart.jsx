@@ -440,7 +440,16 @@ const GroupedBarChart = (props) => {
     } else {
       renderBlankChart();
     }
-  }, [props.data, props.hasData, xAxisLabel, props.chart?.hideLegend, props.chart?.groupBy]);
+  }, [
+    props.data,
+    props.hasData,
+    xAxisLabel,
+    props.xAxis,
+    props.yAxis,
+    props.chart?.hideLegend,
+    props.chart?.groupBy,
+    props.chart?.valueMode,
+  ]);
 
   return (
     <div className="component chart GroupedBarChart">

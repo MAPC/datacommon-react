@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo, useContext, Children, cloneElement, isValidElement } from "react";
 import PropTypes from "prop-types";
-import styled from "styled-components";
+import styled, { css } from "styled-components";
 import { useSelector } from "react-redux";
 import { createSelector } from "@reduxjs/toolkit";
 import DownloadChartButton from "../field/DownloadChartButton";
@@ -10,7 +10,6 @@ import CommunityValuesModal from "../field/CommunityValuesModal";
 import { communityMetricsForChart } from "../../constants/regionCommunityMetrics";
 import { MemberMunicipalitiesContext, chartAnchorId, muniProfileHref } from "../../utils/profileLinks";
 import { resolveChartTitle } from "../../utils/chartTitle";
-
 const ChartHeader = styled.div`
   display: flex;
   justify-content: space-between;
@@ -29,6 +28,10 @@ const ChartHeader = styled.div`
     align-items: center;
     margin-bottom: 0.65rem;
     gap: 0.5rem;
+  }
+
+  &.chart-header--compact-metric {
+    margin-bottom: 0.5rem;
   }
 `;
 
@@ -87,6 +90,13 @@ const GroupByToggle = styled.div`
   overflow: hidden;
   background: #fff;
   margin: 0 0 1rem;
+
+  ${(props) =>
+    props.$compact &&
+    css`
+      margin: 0;
+      border-radius: 4px;
+    `}
 `;
 
 const GroupByButton = styled.button`
@@ -106,6 +116,32 @@ const GroupByButton = styled.button`
   &:hover {
     background: ${(props) => (props.$active ? "linear-gradient(90deg, #64c08d, #5aba8c)" : "rgba(68, 173, 137, 0.08)")};
   }
+
+  ${(props) =>
+    props.$compact &&
+    css`
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 9px;
+      min-width: 2.6rem;
+    `}
+`;
+
+const ValueModeToolbar = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  margin: ${(props) => (props.$aboveTitle ? "0 0 0.35rem" : "0 0 0.65rem")};
+`;
+
+const ValueModeLabel = styled.span`
+  font-family: "skolar-sans-latin", Helvetica, sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  color: #666;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
 `;
 
 const makeSelectChartData = (tables, muni) =>
@@ -155,10 +191,34 @@ const normalizeTableKeyForMetadata = (tableKey) => {
   return normalizeMuniFinanceTableKeyForMetadata(tableKey);
 };
 
-const ChartDetails = ({ chart, children, muni, onViewData, isSubregion, isRPAregion, displayName, hideButtons, wrapperClassName }) => {
+const ChartDetails = ({
+  chart,
+  children,
+  muni,
+  onViewData,
+  isSubregion,
+  isRPAregion,
+  displayName,
+  hideButtons,
+  wrapperClassName,
+  valueMode: controlledValueMode,
+  onValueModeChange,
+}) => {
   const [timeframe, setTimeframe] = useState(typeof chart.timeframe === 'string' ? chart.timeframe : 'Unknown');
   const [showCommunities, setShowCommunities] = useState(false);
   const [groupBy, setGroupBy] = useState(chart.defaultGroupBy || chart.groupByOptions?.[0]?.key || "");
+  const defaultValueMode = chart.defaultValueMode || chart.valueModeOptions?.[0]?.key || "";
+  const [internalValueMode, setInternalValueMode] = useState(defaultValueMode);
+  const isValueModeControlled =
+    controlledValueMode !== undefined && typeof onValueModeChange === "function";
+  const valueMode = isValueModeControlled ? controlledValueMode : internalValueMode;
+  const setValueMode = (next) => {
+    if (isValueModeControlled) {
+      onValueModeChange(next);
+    } else {
+      setInternalValueMode(next);
+    }
+  };
   const chartWrapperRef = useRef(null);
   const communityMetrics = isRPAregion ? communityMetricsForChart(chart) : null;
   const memberMunicipalities = useContext(MemberMunicipalitiesContext);
@@ -191,29 +251,63 @@ const ChartDetails = ({ chart, children, muni, onViewData, isSubregion, isRPAreg
   const data = chartData[tableName];
 
   const resolvedChart = useMemo(() => {
+    let resolved = chart;
+
     const options = chart.groupByOptions;
-    if (!options?.length) return chart;
-    const option = options.find((entry) => entry.key === groupBy) || options[0];
-    return {
-      ...chart,
-      groupBy: option.key,
-      title: chart.groupByTitle ? chart.groupByTitle(option.label) : chart.title,
-      methodology: option.methodology ?? chart.methodology,
-      xAxis: {
-        ...(chart.xAxis || { label: option.label }),
-        label: option.label,
-      },
-    };
-  }, [chart, groupBy]);
+    if (options?.length) {
+      const option = options.find((entry) => entry.key === groupBy) || options[0];
+      resolved = {
+        ...resolved,
+        groupBy: option.key,
+        title: chart.groupByTitle ? chart.groupByTitle(option.label) : chart.title,
+        methodology: option.methodology ?? chart.methodology,
+        xAxis: {
+          ...(chart.xAxis || { label: option.label }),
+          label: option.label,
+        },
+      };
+    }
 
-  const resolvedTitle = useMemo(
-    () => resolveChartTitle(resolvedChart, { muni, displayName, tableRow: data?.[0] }),
-    [resolvedChart, muni, displayName, data],
-  );
+    const valueOptions = chart.valueModeOptions;
+    if (valueOptions?.length) {
+      const valueOption = valueOptions.find((entry) => entry.key === valueMode) || valueOptions[0];
+      resolved = {
+        ...resolved,
+        valueMode: valueOption.key,
+        yAxis: valueOption.yAxis
+          ? { ...(resolved.yAxis || chart.yAxis), ...valueOption.yAxis }
+          : resolved.yAxis || chart.yAxis,
+      };
+    }
 
-  const chartChildren = Children.map(children, (child) => (
-    isValidElement(child) ? cloneElement(child, { chart: resolvedChart }) : child
-  ));
+    return resolved;
+  }, [chart, groupBy, valueMode]);
+
+  const resolvedTitle = useMemo(() => {
+    const baseTitle = resolveChartTitle(resolvedChart, { muni, displayName, tableRow: data?.[0] });
+    if (!chart.valueModeTitleSuffix || !resolvedChart.valueMode) return baseTitle;
+    const valueOption = chart.valueModeOptions?.find((entry) => entry.key === resolvedChart.valueMode);
+    const suffix = valueOption?.titleSuffix || valueOption?.label;
+    if (!suffix || !baseTitle) return baseTitle;
+    return `${baseTitle} (${suffix})`;
+  }, [resolvedChart, chart.valueModeOptions, chart.valueModeTitleSuffix, muni, displayName, data]);
+
+  const injectResolvedChart = (child) => {
+    if (!isValidElement(child)) return child;
+    if (child.type === ChartDetails) return child;
+
+    const shouldInjectChart = child.props?.chart != null;
+    if (child.props?.children) {
+      const mapped = Children.map(child.props.children, injectResolvedChart);
+      return cloneElement(child, shouldInjectChart ? { chart: resolvedChart } : {}, mapped);
+    }
+    if (shouldInjectChart) {
+      return cloneElement(child, { chart: resolvedChart });
+    }
+    return child;
+  };
+
+  const chartChildren = Children.map(children, injectResolvedChart);
 
   // Add selector for subregion cache
   const selectSubregionCache = createSelector(
@@ -247,15 +341,16 @@ const ChartDetails = ({ chart, children, muni, onViewData, isSubregion, isRPAreg
     }
   }, [chart.timeframe, muni]);
 
-  const handleViewData = () => {
-    if (isSubregion) {
-      // Use the cached aggregated data from subregion state
-      onViewData(subregionCache, resolvedTitle, primaryTableKeyForMetadata);
-    } else if (isRPAregion) {
-      onViewData(rpaCache, resolvedTitle, primaryTableKeyForMetadata);
-    } else {
-      onViewData(data, resolvedTitle, primaryTableKeyForMetadata);
+  const viewDataRows = useMemo(() => {
+    const rows = isSubregion ? subregionCache : isRPAregion ? rpaCache : data;
+    if (typeof resolvedChart.filterViewData === "function") {
+      return resolvedChart.filterViewData(rows, resolvedChart);
     }
+    return rows;
+  }, [data, isRPAregion, isSubregion, resolvedChart, rpaCache, subregionCache]);
+
+  const handleViewData = () => {
+    onViewData(viewDataRows, resolvedTitle, primaryTableKeyForMetadata);
   };
 
   const makeDatasetLink = (datasetId, useTimeframe, timeframe) => {
@@ -265,11 +360,51 @@ const ChartDetails = ({ chart, children, muni, onViewData, isSubregion, isRPAreg
 
   const isGauge = chart.type === "gauge" || chart.type === "profile-metric";
   const hideOuterTitle = Boolean(chart.hideOuterTitle);
-  const headerClassName = isGauge
-    ? hideOuterTitle
-      ? "chart-header--stat-toolbar"
-      : "gauge-header"
-    : "";
+  const headerClassName = [
+    isGauge
+      ? hideOuterTitle
+        ? "chart-header--stat-toolbar"
+        : "gauge-header"
+      : "",
+    !isGauge && chart.valueModePlacement === "above-title" && chart.valueModeOptions?.length
+      ? "chart-header--compact-metric"
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  const valueModeAboveTitle = chart.valueModePlacement === "above-title";
+  const valueModeCompact = chart.valueModeCompact ?? valueModeAboveTitle;
+
+  const valueModeToggle = chart.valueModeOptions?.length ? (
+    <ValueModeToolbar className="chart-metric-toolbar" $aboveTitle={valueModeAboveTitle}>
+      {chart.valueModeToolbarLabel ? (
+        <ValueModeLabel id={`${chartAnchorId(chart)}-metric-label`}>{chart.valueModeToolbarLabel}</ValueModeLabel>
+      ) : null}
+      <GroupByToggle
+        role="group"
+        aria-labelledby={
+          chart.valueModeToolbarLabel ? `${chartAnchorId(chart)}-metric-label` : undefined
+        }
+        aria-label={chart.valueModeToolbarLabel ? undefined : chart.valueModeToggleAriaLabel || "Chart value display"}
+        $compact={valueModeCompact}
+      >
+        {chart.valueModeOptions.map((option) => (
+          <GroupByButton
+            key={option.key}
+            type="button"
+            title={option.toggleTitle || option.label}
+            $active={resolvedChart.valueMode === option.key}
+            $compact={valueModeCompact}
+            aria-pressed={resolvedChart.valueMode === option.key}
+            onClick={() => setValueMode(option.key)}
+          >
+            {option.label}
+          </GroupByButton>
+        ))}
+      </GroupByToggle>
+    </ValueModeToolbar>
+  ) : null;
 
   return (
     <div
@@ -277,6 +412,7 @@ const ChartDetails = ({ chart, children, muni, onViewData, isSubregion, isRPAreg
       className={["chart-wrapper", wrapperClassName].filter(Boolean).join(" ")}
       ref={chartWrapperRef}
     >
+      {valueModeAboveTitle ? valueModeToggle : null}
       <ChartHeader className={headerClassName}>
         {hideOuterTitle ? (
           <ScreenReaderOnlyTitle className="chart__title">
@@ -360,7 +496,10 @@ const ChartDetails = ({ chart, children, muni, onViewData, isSubregion, isRPAreg
         )}
       </ChartHeader>
       {chart.groupByOptions?.length ? (
-        <GroupByToggle role="group" aria-label="Group historic inventory counts by">
+        <GroupByToggle
+          role="group"
+          aria-label={chart.groupByToggleAriaLabel || "Group chart data by"}
+        >
           {chart.groupByOptions.map((option) => (
             <GroupByButton
               key={option.key}
@@ -374,6 +513,7 @@ const ChartDetails = ({ chart, children, muni, onViewData, isSubregion, isRPAreg
           ))}
         </GroupByToggle>
       ) : null}
+      {!valueModeAboveTitle ? valueModeToggle : null}
       {chartChildren}
       {chart.caveat ? (
         <div className="caveat">
@@ -465,6 +605,26 @@ ChartDetails.propTypes = {
     })),
     defaultGroupBy: PropTypes.string,
     groupByTitle: PropTypes.func,
+    groupByToggleAriaLabel: PropTypes.string,
+    valueModeOptions: PropTypes.arrayOf(
+      PropTypes.shape({
+        key: PropTypes.string.isRequired,
+        label: PropTypes.string.isRequired,
+        titleSuffix: PropTypes.string,
+        toggleTitle: PropTypes.string,
+        yAxis: PropTypes.shape({
+          label: PropTypes.string,
+          format: PropTypes.func,
+        }),
+      }),
+    ),
+    defaultValueMode: PropTypes.string,
+    valueModePlacement: PropTypes.oneOf(["above-title", "below-title"]),
+    valueModeCompact: PropTypes.bool,
+    valueModeToolbarLabel: PropTypes.string,
+    valueModeTitleSuffix: PropTypes.bool,
+    valueModeToggleAriaLabel: PropTypes.string,
+    filterViewData: PropTypes.func,
     methodology: PropTypes.string,
   }).isRequired,
   muni: PropTypes.string.isRequired,
@@ -475,6 +635,8 @@ ChartDetails.propTypes = {
   hideButtons: PropTypes.bool,
   /** Extra class on the outer .chart-wrapper (e.g. layout overrides per chart). */
   wrapperClassName: PropTypes.string,
+  valueMode: PropTypes.string,
+  onValueModeChange: PropTypes.func,
 };
 
 ChartDetails.defaultProps = {

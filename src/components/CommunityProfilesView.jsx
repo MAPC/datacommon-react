@@ -22,6 +22,7 @@ import LineChart from "../containers/visualizations/LineChart";
 import GaugeChart from "../containers/visualizations/GaugeChart";
 import MultiGaugeChart from "../containers/visualizations/MultiGaugeChart";
 import ProfileMetricChart from "../containers/visualizations/ProfileMetricChart";
+import ProfileMetricGridChart from "../containers/visualizations/ProfileMetricGridChart";
 import TreeMap from "../containers/visualizations/TreeMap";
 import MunicipalFinanceOverridesMap from "./visualizations/MunicipalFinanceOverridesMap";
 import MhcInventoryMap from "./visualizations/MhcInventoryMap";
@@ -73,6 +74,10 @@ const CommunityProfilesView = ({ name, municipalFeature, muniSlug }) => {
   const [loadingLinks, setLoadingLinks] = useState(true);
   const [muniLinks, setMuniLinks] = useState([]);
   const [activeTab, setActiveTab] = useState(tab || "demographics");
+  const creativeIndustryChart = charts["arts-culture"].industry_share;
+  const [creativeIndustryValueMode, setCreativeIndustryValueMode] = useState(
+    creativeIndustryChart.defaultValueMode || creativeIndustryChart.valueModeOptions?.[0]?.key || "percent",
+  );
   const creativeCtMapConfig = charts["arts-culture"].industry_share_map_config;
   const [creativeCtMapState, setCreativeCtMapState] = useState(null);
   const [creativeCtMapLoading, setCreativeCtMapLoading] = useState(false);
@@ -828,9 +833,27 @@ const CommunityProfilesView = ({ name, municipalFeature, muniSlug }) => {
                 </ChartDetails>
               </div>
               <div className="tab__row">
-                <ChartDetails chart={charts["arts-culture"].industry_share} muni={muni} onViewData={handleShowModal}>
+                <ChartDetails
+                  chart={creativeIndustryChart}
+                  muni={muni}
+                  onViewData={handleShowModal}
+                  wrapperClassName="chart-wrapper--full-width"
+                  valueMode={creativeIndustryValueMode}
+                  onValueModeChange={setCreativeIndustryValueMode}
+                >
+                  <ProfileMetricGridChart chart={creativeIndustryChart} muni={muni} />
+                </ChartDetails>
+              </div>
+              <div className="tab__row">
+                <ChartDetails
+                  chart={creativeIndustryChart}
+                  muni={muni}
+                  onViewData={handleShowModal}
+                  valueMode={creativeIndustryValueMode}
+                  onValueModeChange={setCreativeIndustryValueMode}
+                >
                   <StackedBarChart
-                    chart={charts["arts-culture"].industry_share}
+                    chart={creativeIndustryChart}
                     muni={muni}
                     horizontal
                     wrapLeftLabel
@@ -841,7 +864,10 @@ const CommunityProfilesView = ({ name, municipalFeature, muniSlug }) => {
                   muni={muni}
                   onViewData={handleShowModal}
                 >
-                  <LineChart chart={charts["arts-culture"].creative_core_employee_count} muni={muni} />
+                  <LineChart
+                    chart={charts["arts-culture"].creative_core_employee_count}
+                    muni={muni}
+                  />
                 </ChartDetails>
               </div>
               <div className="tab__row tab__row--full-width-map">
