@@ -10,7 +10,10 @@ import {
   fetchMassgisDistrictOverlay,
 } from "../../utils/datasetMapPreview";
 import { normalizeTownName, townNameToProfileSlug } from "../../utils/mhcInventoryArcgis";
-import { fetchCulturalEntertainmentParcels } from "../../utils/culturalEntertainmentParcelsArcgis";
+import {
+  fetchCulturalEntertainmentParcels,
+  parcelsGeojsonUrl,
+} from "../../utils/culturalEntertainmentParcelsArcgis";
 
 mapboxgl.accessToken = import.meta.env.VITE_MAPBOX_API_TOKEN;
 
@@ -39,6 +42,8 @@ const SIDEBAR_FIELDS = [
   { keys: ["YEAR_BUILT"], label: "Year built" },
   { keys: ["SITE_ADR_M"], label: "Site address" },
   { keys: ["LUCA_SYMB"], label: "Land use" },
+  { keys: ["MIN_LUCA"], label: "Land use code" },
+  { keys: ["LOT_SIZE"], label: "Deed area (sq ft)" },
   { keys: ["OWNER1"], label: "Owner" },
   { keys: ["OWN_CITY"], label: "Owner city" }
 
@@ -833,11 +838,11 @@ export default function CulturalEntertainmentParcelsMap({
         <div className="link">
           Link to: 
           <a
-            href={`https://mapc-parcels-downloads.s3.amazonaws.com/latest/${municipalityName.toLowerCase()}_parcels.geojson`}
+            href={parcelsGeojsonUrl(townNameToProfileSlug(profileTownName) || "")}
             target="_blank"
             rel="noopener noreferrer"
           >
-            Municipality parcel downloads
+            Municipality parcel download
           </a>
         </div>
       </div>

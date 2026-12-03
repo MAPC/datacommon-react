@@ -22,6 +22,7 @@ import LineChart from "../containers/visualizations/LineChart";
 import GaugeChart from "../containers/visualizations/GaugeChart";
 import MultiGaugeChart from "../containers/visualizations/MultiGaugeChart";
 import ProfileMetricChart from "../containers/visualizations/ProfileMetricChart";
+import CulturalEntertainmentParcelsMetricChart from "../containers/visualizations/CulturalEntertainmentParcelsMetricChart";
 import ProfileMetricGridChart from "../containers/visualizations/ProfileMetricGridChart";
 import TreeMap from "../containers/visualizations/TreeMap";
 import MunicipalFinanceOverridesMap from "./visualizations/MunicipalFinanceOverridesMap";
@@ -851,12 +852,14 @@ const CommunityProfilesView = ({ name, municipalFeature, muniSlug }) => {
                   onViewData={handleShowModal}
                   valueMode={creativeIndustryValueMode}
                   onValueModeChange={setCreativeIndustryValueMode}
+                  wrapperClassName="chart-wrapper--creative-industry-bars"
                 >
                   <StackedBarChart
                     chart={creativeIndustryChart}
                     muni={muni}
                     horizontal
                     wrapLeftLabel
+                    height={creativeIndustryChart.height}
                   />
                 </ChartDetails>
                 <ChartDetails
@@ -901,7 +904,38 @@ const CommunityProfilesView = ({ name, municipalFeature, muniSlug }) => {
                 </div>
               </div>
               {muniId != null ? (
-                <div className="tab__row tab__row--full-width-map">
+                <>
+                  <div className="tab__row tab__row--cultural-parcels-summary">
+                    <ChartDetails
+                      chart={charts["arts-culture"].cultural_entertainment_land_use}
+                      muni={muni}
+                      displayName={name}
+                      onViewData={handleShowModal}
+                      wrapperClassName="chart-wrapper--cultural-parcels-metric"
+                    >
+                      <CulturalEntertainmentParcelsMetricChart
+                        chart={charts["arts-culture"].cultural_entertainment_land_use}
+                        muni={muni}
+                        displayName={name}
+                      />
+                    </ChartDetails>
+                    <ChartDetails
+                      chart={charts["arts-culture"].cultural_entertainment_luc_parcel_counts}
+                      muni={muni}
+                      displayName={name}
+                      onViewData={handleShowModal}
+                      wrapperClassName="chart-wrapper--cultural-parcels-luc-chart"
+                    >
+                      <StackedBarChart
+                        chart={charts["arts-culture"].cultural_entertainment_luc_parcel_counts}
+                        muni={muni}
+                        horizontal
+                        wrapLeftLabel
+                        height={charts["arts-culture"].cultural_entertainment_luc_parcel_counts.height}
+                      />
+                    </ChartDetails>
+                  </div>
+                  <div className="tab__row tab__row--full-width-map">
                   <CulturalEntertainmentParcelsMap
                     key={`${muniSlug}-cultural-parcels`}
                     muniId={muniId}
@@ -909,6 +943,7 @@ const CommunityProfilesView = ({ name, municipalFeature, muniSlug }) => {
                     defaultMunicipalFeature={municipalFeature}
                   />
                 </div>
+                </>
               ) : null}
               <h3>Massachusetts Historic Commission Inventory</h3>
               <div className="tab__row">

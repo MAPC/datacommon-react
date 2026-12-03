@@ -19,6 +19,18 @@ const extendedColors = Array.from(colors.CHART.EXTENDED.values());
 
 const LEFT_LABEL_MAX = 35;
 
+const integerAxisTickValues = (maxValue, maxTicks = 8) => {
+  const max = Math.max(1, Math.ceil(Number(maxValue) || 0));
+  if (max <= maxTicks) {
+    return d3.range(0, max + 1, 1);
+  }
+  const step = Math.max(1, Math.ceil(max / maxTicks));
+  const values = [];
+  for (let v = 0; v <= max; v += step) values.push(v);
+  if (values[values.length - 1] !== max) values.push(max);
+  return values;
+};
+
 const container = {
   width: 500,
   height: 500,
@@ -187,7 +199,7 @@ const StackedBarChart = (props) => {
     const rotateHorizontalXTicks = props.horizontal && Boolean(props.chart?.rotateHorizontalXTicks);
 
     let chartWidth = props.width || container.width;
-    let chartHeight = props.height || container.height;
+    let chartHeight = props.height || props.chart?.height || container.height;
 
     const bottomAxisLabelText = props.horizontal ? props.yAxis.label : "";
     const bottomAxisLabelLines =
@@ -195,10 +207,18 @@ const StackedBarChart = (props) => {
         ? splitPhrase(bottomAxisLabelText, 34)
         : [];
 
+    const isIntegerCountAxis = Boolean(props.yAxis?.integerTicks);
     const showBarEndLabels = props.horizontal && props.chart?.showBarEndLabels;
+    const formatCountAxisValue = (value) => {
+      const n = Number(value);
+      if (!Number.isFinite(n)) return "0";
+      if (props.yAxis?.format) return props.yAxis.format(n);
+      return d3.format(",")(Math.round(n));
+    };
     const formatBarEndLabel = (value) => {
+      if (isIntegerCountAxis) return formatCountAxisValue(value);
       if (props.yAxis?.format) return props.yAxis.format(value);
-      if (typeof value === "number" && value <= 1) return d3.format(".1%")(value);
+      if (typeof value === "number" && value > 0 && value < 1) return d3.format(".1%")(value);
       return d3.format(",")(value);
     };
 
@@ -250,7 +270,7 @@ const StackedBarChart = (props) => {
           totpop_me: row.totpop_me,
         };
       }
-      acc[row.x][row.z] = row.y;
+      acc[row.x][row.z] = row.y ?? 0;
       // Store margin of error if it exists
       if (row.me !== undefined) {
         acc[row.x][`${row.z}_me`] = row.me;
@@ -308,11 +328,14 @@ const StackedBarChart = (props) => {
       }
     }
 
+    const stackedMax =
+      d3.max([1, d3.max(stack(data).flat(1), (d) => d[1])]) || 1;
+
     // Create scales
     const xScale = props.horizontal
       ? d3
           .scaleLinear()
-          .domain([0, d3.max([1, d3.max(stack(data).flat(1), (d) => d[1])])])
+          .domain([0, stackedMax])
           .range([0, width])
       : d3
           .scaleBand()
@@ -343,7 +366,7 @@ const StackedBarChart = (props) => {
           .padding(horizontalBandPadding)
       : d3
           .scaleLinear()
-          .domain([0, d3.max([1, d3.max(stack(data).flat(1), (d) => d[1])])])
+          .domain([0, stackedMax])
           .range([height, 0]);
 
     // Calculate optimal bar width and alignment
@@ -360,7 +383,8 @@ const StackedBarChart = (props) => {
     const g = chart.append("g").attr("transform", `translate(${margin.left},${margin.top})`);
 
     const stackedBarPointer = (event, d) => {
-        const value = d.data[d.series];
+        const rawValue = d.data[d.series];
+        const value = rawValue === undefined || rawValue === null ? 0 : rawValue;
         const me = d.data[`${d.series}_me`];
         const totpop = d.data.totpop;
         const totpop_me = d.data.totpop_me;
@@ -369,12 +393,19 @@ const StackedBarChart = (props) => {
         const isPercentChart = props.chart?.title === "Lack of Access to Internet by Income Level";
         
         // For Lack of Access to Internet by Income Level, values are already percentages (0-100 range), so format directly
-        const formattedValue = typeof value === "number" ? 
-          (isPercentChart 
-            ? value.toFixed(1) + "%"  // Already a percentage, format with 1 decimal
-            : value < 1 ? (value * 100).toFixed(1) + "%" 
-              : value % 1 === 0 ? d3.format(",")(value) : d3.format(",.2f")(value)) 
-          : value;
+        const formattedValue = typeof value === "number"
+          ? isPercentChart
+            ? `${value.toFixed(1)}%`
+            : isIntegerCountAxis
+              ? formatCountAxisValue(value)
+              : value > 0 && value < 1
+                ? `${(value * 100).toFixed(1)}%`
+                : value % 1 === 0
+                  ? d3.format(",")(value)
+                  : d3.format(",.2f")(value)
+          : isIntegerCountAxis
+            ? "0"
+            : value;
         
         const formattedME = typeof me === "number" ? 
           (isPercentChart 
@@ -669,14 +700,33 @@ const StackedBarChart = (props) => {
     }
 
     // Add axes with proper formatting
-    const xAxis = props.horizontal
-      ? d3
-          .axisBottom(xScale)
-          .ticks(Math.max(3, Math.min(8, Math.floor(width / 55))))
-          .tickFormat(props.yAxis.format || props.xAxis.format || ((d) => (d <= 1 ? d3.format(".0%")(d) : d)))
+    const valueTickFormat =
+      props.yAxis?.format ||
+      (isIntegerCountAxis ? (d) => formatCountAxisValue(d) : null) ||
+      props.xAxis?.format ||
+      ((d) => (d > 0 && d <= 1 ? d3.format(".0%")(d) : d));
+
+    const xAxisBottom = props.horizontal
+      ? d3.axisBottom(xScale).tickFormat(valueTickFormat)
       : d3.axisBottom(xScale).tickFormat(props.xAxis.format);
 
-    const yAxis = props.horizontal ? d3.axisLeft(yScale) : d3.axisLeft(yScale).tickFormat(props.yAxis.format || ((d) => (d <= 1 ? d3.format(".0%")(d) : d)));
+    if (props.horizontal && props.yAxis?.integerTicks) {
+      xAxisBottom.tickValues(integerAxisTickValues(stackedMax));
+    } else if (props.horizontal) {
+      xAxisBottom.ticks(Math.max(3, Math.min(8, Math.floor(width / 55))));
+    }
+
+    const xAxis = xAxisBottom;
+
+    const yAxis = props.horizontal
+      ? d3.axisLeft(yScale)
+      : d3.axisLeft(yScale).tickFormat(
+          props.yAxis.format || ((d) => (d <= 1 ? d3.format(".0%")(d) : d)),
+        );
+
+    if (!props.horizontal && props.yAxis?.integerTicks) {
+      yAxis.tickValues(integerAxisTickValues(stackedMax)).tickFormat(valueTickFormat);
+    }
 
     // Add axes
     const xAxisG = g.append("g").attr("class", "axis axis-x").attr("transform", `translate(0,${height})`).call(xAxis.tickSize(0));

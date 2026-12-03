@@ -14,6 +14,11 @@
     display: flex;
     padding: 2em 8em;
 
+    &--cultural-parcels-summary {
+      align-items: stretch;
+      gap: 1.5rem;
+    }
+
     &--full-width-map {
       > .municipal-finance-overrides-map {
         flex: 1 1 100%;
@@ -548,11 +553,65 @@
     }
   }
 
+  .chart-wrapper--cultural-parcels-metric {
+    text-align: left;
+    flex: 0 1 22rem;
+    max-width: min(40rem, 46%);
+
+    .chart-header--stat-toolbar {
+      justify-content: flex-end;
+      margin-bottom: 0.35rem;
+    }
+
+    .cultural-parcels-metric__toolbar-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 1.25rem 2rem;
+      margin-bottom: 1rem;
+    }
+
+    .cultural-parcels-metric__toolbar-group {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0.35rem;
+    }
+
+    > .CulturalEntertainmentParcelsMetricChart {
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .metadata .methodology {
+      display: none;
+    }
+  }
+
+  .chart-wrapper--cultural-parcels-luc-chart {
+    flex: 1 1 18rem;
+    min-width: 0;
+    max-width: none;
+
+    .StackedBarChart--horizontal .svg-wrapper svg {
+      max-height: 380px;
+    }
+  }
+
+  .chart-wrapper--creative-industry-bars {
+    .StackedBarChart--horizontal .svg-wrapper svg {
+      max-height: 450px;
+    }
+  }
+
   .chart-details-buttons {
     justify-content: flex-end;
   }
 
-  .ProfileMetricChart {
+  .ProfileMetricChart,
+  .CulturalEntertainmentParcelsMetricChart {
     width: 100%;
 
     /* Dashboard-style metric card (reference: white tile, slate label, squircle icon) */
@@ -614,6 +673,38 @@
       @media print {
         font-weight: 500 !important;
       }
+    }
+
+    .profile-metric__context {
+      margin: 0 0 0.5rem;
+      width: 100%;
+      font-family: "skolar-sans-latin", Helvetica, sans-serif;
+      font-size: 0.9375rem;
+      font-weight: 500;
+      line-height: 1.4;
+      color: #64748b;
+      letter-spacing: -0.01em;
+      text-align: left;
+    }
+
+    .profile-metric__context--subtitle {
+      margin-top: -0.35rem;
+      margin-bottom: 0.75rem;
+    }
+
+    .profile-metric__value--with-suffix {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 0.35rem;
+    }
+
+    .profile-metric__value-suffix {
+      font-size: 0.9375rem;
+      font-weight: 500;
+      line-height: 1.4;
+      color: #64748b;
+      letter-spacing: -0.01em;
     }
   }
 

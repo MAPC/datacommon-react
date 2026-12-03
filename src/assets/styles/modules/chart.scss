@@ -317,3 +317,11 @@
 .chart-metric-toolbar {
   margin-bottom: 0.5rem;
 }
+
+.cultural-parcels-metric__toolbar-group.chart-metric-toolbar {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+  margin-bottom: 0.65rem;
+}

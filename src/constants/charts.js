@@ -1,6 +1,10 @@
 import colors from "./colors";
 import locations from "./locations";
 import { countByField } from "../utils/charts";
+import {
+  fetchCulturalEntertainmentParcelStats,
+  fetchCulturalEntertainmentParcelsByLuc,
+} from "../utils/culturalEntertainmentParcelsArcgis";
 
 const notNothing = (d) => typeof d !== "undefined" && d != null;
 
@@ -117,7 +121,8 @@ const creativeEnterpriseIndustryValueModes = [
     toggleTitle: "Show number of creative enterprises by industry",
     yAxis: {
       label: "Count",
-      format: format.number.localeString,
+      format: format.number.integer,
+      integerTicks: true,
     },
   },
 ];
@@ -408,6 +413,188 @@ const fetchMhcInventoryPointCountsForMunicipality = async (municipality, dispatc
 const mhcInventoryPointCountsTable = {
   columns: mhcInventoryPointCountColumns,
   specialFetch: fetchMhcInventoryPointCountsForMunicipality,
+};
+
+const culturalEntertainmentParcelsStatsTableKey = "external.mapc_parcels_cultural_entertainment";
+
+const culturalEntertainmentParcelsStatsTable = {
+  specialFetch: async (municipality, dispatchUpdate) => {
+    try {
+      const stats = await fetchCulturalEntertainmentParcelStats(municipality);
+      dispatchUpdate([stats]);
+    } catch (error) {
+      console.error("Error fetching cultural entertainment parcel stats:", error);
+      dispatchUpdate([]);
+    }
+  },
+};
+
+const culturalEntertainmentParcelsByLucTableKey =
+  "external.mapc_parcels_cultural_entertainment_by_luc";
+
+const culturalEntertainmentParcelsByLucTable = {
+  specialFetch: async (municipality, dispatchUpdate) => {
+    try {
+      const rows = await fetchCulturalEntertainmentParcelsByLuc(municipality);
+      dispatchUpdate(rows);
+    } catch (error) {
+      console.error("Error fetching cultural entertainment parcels by LUC:", error);
+      dispatchUpdate([]);
+    }
+  },
+};
+
+const culturalEntertainmentLucBarColors = Array.from(colors.CHART.EXTENDED.values());
+
+const culturalEntertainmentLucLabels = {
+  360: "Museums",
+  361: "Art Galleries",
+  362: "Motion Picture Theaters",
+  363: "Drive-In Movies",
+  364: "Legitimate Theaters",
+  365: "Stadiums",
+  366: "Arenas and Field Houses",
+  367: "Race Tracks",
+  368: "Fairgrounds and Amusement Parks",
+  369: "Other Cultural and Entertainment Properties",
+};
+
+const culturalEntertainmentLucLabel = (lucCode) =>
+  culturalEntertainmentLucLabels[Number(lucCode)] || String(lucCode ?? "");
+
+const CULTURAL_PARCELS_SQFT_PER_ACRE = 43560;
+
+const culturalEntertainmentLandUseGroupBy = [
+  {
+    key: "parcels",
+    label: "Number of parcels",
+    methodology:
+      "Percent equals cultural/entertainment parcel count (MIN_LUCA 360–369) divided by the total number of parcels in the municipality.",
+  },
+  {
+    key: "land_area",
+    label: "Land area",
+    methodology:
+      "Percent equals the sum of cultural/entertainment deed lot area (LOT_SIZE) divided by the sum of deed lot area for all parcels in the municipality.",
+  },
+];
+
+const culturalEntertainmentLandUseValueModesByGroup = {
+  parcels: [
+    { key: "count", label: "Count" },
+    { key: "percent", label: "Share of municipality" },
+  ],
+  land_area: [
+    { key: "count", label: "Acres" },
+    { key: "percent", label: "Share of municipality" },
+  ],
+};
+
+const formatCulturalParcelsCount = (value) =>
+  new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(value);
+
+const formatCulturalParcelsAcresFromSqft = (sqft) => {
+  const acres = Number(sqft) / CULTURAL_PARCELS_SQFT_PER_ACRE;
+  if (!Number.isFinite(acres)) return "";
+  if (acres < 10) return acres.toFixed(1);
+  return formatCulturalParcelsCount(Math.round(acres));
+};
+
+const formatCulturalParcelsSharePercent = (pct) => {
+  if (pct == null || !Number.isFinite(pct)) return "";
+  if (pct > 0 && pct < 0.1) return "< 0.1%";
+  return `${pct.toFixed(1)}%`;
+};
+
+const culturalEntertainmentParcelCountPercent = (row) => {
+  const culturalCount = Number(row?.cultural_parcel_count);
+  const municipalityCount = Number(row?.municipality_parcel_count);
+  if (!Number.isFinite(culturalCount) || !Number.isFinite(municipalityCount) || municipalityCount <= 0) {
+    return null;
+  }
+  return (culturalCount / municipalityCount) * 100;
+};
+
+const culturalEntertainmentLandAreaPercent = (row) => {
+  const culturalSqft = Number(row?.cultural_lot_size_sqft);
+  const municipalitySqft = Number(row?.municipality_lot_size_sqft);
+  if (!Number.isFinite(culturalSqft) || !Number.isFinite(municipalitySqft) || municipalitySqft <= 0) {
+    return null;
+  }
+  return (culturalSqft / municipalitySqft) * 100;
+};
+
+const culturalEntertainmentParcelsMetricTransformer = (tables, chart, displayName) => {
+  const row = tables[culturalEntertainmentParcelsStatsTableKey]?.[0];
+  if (!row) {
+    return [{ hasData: false }];
+  }
+
+  const groupBy = chart.groupBy || chart.defaultGroupBy || "parcels";
+  const valueMode = chart.valueMode || chart.defaultValueMode || "count";
+  const municipality = displayName || row.municipality || "this municipality";
+  const subtitle = `${municipality}`;
+
+  if (groupBy === "land_area") {
+    const culturalSqft = Number(row.cultural_lot_size_sqft);
+    const totalSqft = Number(row.municipality_lot_size_sqft);
+    const pct = culturalEntertainmentLandAreaPercent(row);
+    const culturalAcres = formatCulturalParcelsAcresFromSqft(culturalSqft);
+    const totalAcres = formatCulturalParcelsAcresFromSqft(totalSqft);
+
+    if (valueMode === "percent") {
+      const primaryValue = formatCulturalParcelsSharePercent(pct);
+      const hasData = Boolean(primaryValue && culturalAcres && totalAcres);
+      return [{
+        cardTitle: "Land used for culture and entertainment",
+        subtitle,
+        primaryValue,
+        primarySuffix: "of total land area",
+        secondaryLine: hasData ? `${culturalAcres} of ${totalAcres} acres` : "",
+        hasData,
+      }];
+    }
+
+    const hasData = Boolean(culturalAcres && totalAcres);
+    return [{
+      cardTitle: "Land used for culture and entertainment",
+      subtitle,
+      primaryValue: culturalAcres,
+      primarySuffix: "acres",
+      secondaryLine: hasData ? `out of ${totalAcres} acres in ${municipality}` : "",
+      hasData,
+    }];
+  }
+
+  const culturalCount = Number(row.cultural_parcel_count);
+  const totalCount = Number(row.municipality_parcel_count);
+  const pct = culturalEntertainmentParcelCountPercent(row);
+  const totalFormatted = Number.isFinite(totalCount) ? formatCulturalParcelsCount(totalCount) : "";
+
+  if (valueMode === "percent") {
+    const primaryValue = formatCulturalParcelsSharePercent(pct);
+    const culturalFormatted = Number.isFinite(culturalCount) ? formatCulturalParcelsCount(culturalCount) : "";
+    const hasData = Boolean(primaryValue && culturalFormatted && totalFormatted);
+    return [{
+      cardTitle: "Cultural and entertainment parcels",
+      subtitle,
+      primaryValue,
+      primarySuffix: "of all parcels",
+      secondaryLine: hasData ? `${culturalFormatted} of ${totalFormatted} parcels` : "",
+      hasData,
+    }];
+  }
+
+  const hasData = Number.isFinite(culturalCount) && totalFormatted;
+  const parcelWord = culturalCount === 1 ? "parcel" : "parcels";
+  return [{
+    cardTitle: "Cultural and entertainment parcels",
+    subtitle,
+    primaryValue: Number.isFinite(culturalCount) ? formatCulturalParcelsCount(culturalCount) : "",
+    primarySuffix: parcelWord,
+    secondaryLine: hasData ? `out of ${totalFormatted} parcels in ${municipality}` : "",
+    hasData: Boolean(hasData),
+  }];
 };
 
 const eduAttainmentByRaceColumns = [
@@ -2910,13 +3097,19 @@ export default {
       type: "stacked-bar",
       title: "Creative Enterprises by Industry",
       showBarEndLabels: true,
-      horizontalBandPadding: 0.12,
+      horizontalBandPadding: 0.08,
+      horizontalMinBarHeight: 18,
+      horizontalCategoryLabelWrap: 40,
+      height: 420,
       hideLegend: true,
       columnsPerRow: 4,
       metricTransformer: creativeEnterpriseIndustryMetricTransformer,
       valueModeOptions: creativeEnterpriseIndustryValueModes,
       defaultValueMode: "percent",
       valueModeCompact: true,
+      valueModePlacement: "above-title",
+      valueModeToolbarLabel: "MEASURE BY",
+      valueModeToolbarStacked: true,
       valueModeToggleAriaLabel: "Creative enterprises by industry: percent or count",
       filterViewData: filterCreativeEnterpriseViewData,
       xAxis: {
@@ -2952,7 +3145,7 @@ export default {
       },
     },
     industry_share_map_config: {
-      title: "Creative enterprises",
+      title: "Creative Enterprises",
       database: "ds",
       schema: "tabular",
       table: "creative_economy_ct",
@@ -2992,6 +3185,90 @@ export default {
           .filter(Boolean)
           .sort((a, b) => a[0] - b[0]);
         return [{ label: "Core employees", values }];
+      },
+    },
+    cultural_entertainment_land_use: {
+      type: "cultural-parcels-metric",
+      title: "Cultural and Entertainment Properties",
+      hideOuterTitle: true,
+      metricToolbarVariant: "cultural-parcels",
+      groupByOptions: culturalEntertainmentLandUseGroupBy,
+      defaultGroupBy: "parcels",
+      groupByToggleAriaLabel: "Measure cultural and entertainment properties by parcel count or land area",
+      valueModeOptionsByGroup: culturalEntertainmentLandUseValueModesByGroup,
+      defaultValueMode: "count",
+      valueModeCompact: true,
+      valueModeToggleAriaLabel: "Show cultural and entertainment metric as total or share of town",
+      hideTimeframe: true,
+      hideMethodology: true,
+      tables: {
+        [culturalEntertainmentParcelsStatsTableKey]: culturalEntertainmentParcelsStatsTable,
+      },
+      source: "MAPC Massachusetts Land Parcels",
+      timeframe: async () => "Latest",
+      methodology:
+        "Cultural and entertainment parcels are identified using the minimum land use code (MIN_LUCA) values 360 through 369. Land area uses the deed lot size field (LOT_SIZE), converted to acres for display.",
+      metricTransformer: culturalEntertainmentParcelsMetricTransformer,
+      transformer: culturalEntertainmentParcelsMetricTransformer,
+    },
+    cultural_entertainment_luc_parcel_counts: {
+      type: "stacked-bar",
+      title: "Parcel Count by Cultural and Entertainment Land Use Type",
+      hideLegend: true,
+      hideTimeframe: true,
+      horizontalBandPadding: 0.08,
+      horizontalMinBarHeight: 18,
+      horizontalCategoryLabelWrap: 40,
+      height: 340,
+      xAxis: {
+        label: "Land use type",
+        format: format.string.default,
+      },
+      yAxis: {
+        label: "Parcel count",
+        format: format.number.integer,
+        integerTicks: true,
+        min: 0,
+      },
+      tables: {
+        [culturalEntertainmentParcelsByLucTableKey]: culturalEntertainmentParcelsByLucTable,
+      },
+      source: "MAPC Massachusetts Land Parcels",
+      timeframe: async () => "Latest",
+      methodology:
+        "Parcel counts for each MIN_LUCA land use code from 360 through 369 in the municipality parcel file.",
+      filterViewData: (rows) =>
+        (rows || []).map((row) => {
+          const minLuca = row.MIN_LUCA 
+          return {
+            municipality: row.municipality,
+            min_luca: minLuca,
+            land_use_type: culturalEntertainmentLucLabel(minLuca),
+            parcel_count: Number.isFinite(Number(row.parcel_count))
+              ? Math.max(0, Math.round(Number(row.parcel_count)))
+              : 0,
+          };
+        }),
+      transformer: (tables) => {
+        const rows = tables[culturalEntertainmentParcelsByLucTableKey] || [];
+        return rows.map((row, order) => {
+          const lucCode = String(row.MIN_LUCA ?? row.luc_code ?? "");
+          const label = culturalEntertainmentLucLabel(lucCode);
+          const count = Number(row.parcel_count);
+          const parcelCount = Number.isFinite(count) ? Math.max(0, Math.round(count)) : 0;
+          return {
+            x: label,
+            y: parcelCount,
+            z: label,
+            luc_code: lucCode,
+            xOrder: Number(lucCode) - 360,
+            order,
+            color:
+              culturalEntertainmentLucBarColors[
+                order % culturalEntertainmentLucBarColors.length
+              ],
+          };
+        });
       },
     },
     mhc_inventory_points: {

@@ -396,18 +396,22 @@
       box-shadow: none !important;
     }
 
-    .ProfileMetricChart .profile-metric__label {
+    .ProfileMetricChart .profile-metric__label,
+    .CulturalEntertainmentParcelsMetricChart .profile-metric__label {
       font-size: 0.75rem !important;
       font-weight: 500 !important;
     }
 
-    .ProfileMetricChart .profile-metric__value {
+    .ProfileMetricChart .profile-metric__value,
+    .CulturalEntertainmentParcelsMetricChart .profile-metric__value {
       font-size: 1rem !important;
       line-height: 1.25 !important;
       font-weight: 700 !important;
     }
 
-    .ProfileMetricChart .profile-metric__empty {
+    .ProfileMetricChart .profile-metric__empty,
+    .CulturalEntertainmentParcelsMetricChart .profile-metric__empty,
+    .CulturalEntertainmentParcelsMetricChart .profile-metric__context {
       font-size: 0.75rem !important;
       font-weight: 500 !important;
     }
