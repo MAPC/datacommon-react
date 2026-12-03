@@ -268,12 +268,15 @@ const ChartDetails = ({
       };
     }
 
-    const valueOptions = chart.valueModeOptions;
+    const groupKey = resolved.groupBy || chart.defaultGroupBy;
+    const valueOptions =
+      chart.valueModeOptionsByGroup?.[groupKey] || chart.valueModeOptions;
     if (valueOptions?.length) {
       const valueOption = valueOptions.find((entry) => entry.key === valueMode) || valueOptions[0];
       resolved = {
         ...resolved,
         valueMode: valueOption.key,
+        valueModeOptions: valueOptions,
         yAxis: valueOption.yAxis
           ? { ...(resolved.yAxis || chart.yAxis), ...valueOption.yAxis }
           : resolved.yAxis || chart.yAxis,
@@ -358,7 +361,11 @@ const ChartDetails = ({
     return `${window.location.origin}/browser/datasets/${datasetId}${timeframeParam}`;
   };
 
-  const isGauge = chart.type === "gauge" || chart.type === "profile-metric";
+  const isGauge =
+    chart.type === "gauge"
+    || chart.type === "profile-metric"
+    || chart.type === "cultural-parcels-metric";
+  const culturalParcelsToolbar = chart.metricToolbarVariant === "cultural-parcels";
   const hideOuterTitle = Boolean(chart.hideOuterTitle);
   const headerClassName = [
     isGauge
@@ -376,34 +383,104 @@ const ChartDetails = ({
   const valueModeAboveTitle = chart.valueModePlacement === "above-title";
   const valueModeCompact = chart.valueModeCompact ?? valueModeAboveTitle;
 
-  const valueModeToggle = chart.valueModeOptions?.length ? (
-    <ValueModeToolbar className="chart-metric-toolbar" $aboveTitle={valueModeAboveTitle}>
-      {chart.valueModeToolbarLabel ? (
-        <ValueModeLabel id={`${chartAnchorId(chart)}-metric-label`}>{chart.valueModeToolbarLabel}</ValueModeLabel>
-      ) : null}
-      <GroupByToggle
-        role="group"
-        aria-labelledby={
-          chart.valueModeToolbarLabel ? `${chartAnchorId(chart)}-metric-label` : undefined
-        }
-        aria-label={chart.valueModeToolbarLabel ? undefined : chart.valueModeToggleAriaLabel || "Chart value display"}
-        $compact={valueModeCompact}
-      >
-        {chart.valueModeOptions.map((option) => (
-          <GroupByButton
-            key={option.key}
-            type="button"
-            title={option.toggleTitle || option.label}
-            $active={resolvedChart.valueMode === option.key}
-            $compact={valueModeCompact}
-            aria-pressed={resolvedChart.valueMode === option.key}
-            onClick={() => setValueMode(option.key)}
-          >
-            {option.label}
-          </GroupByButton>
-        ))}
-      </GroupByToggle>
-    </ValueModeToolbar>
+  const activeValueModeOptions =
+    resolvedChart.valueModeOptions
+    || chart.valueModeOptionsByGroup?.[resolvedChart.groupBy || chart.defaultGroupBy]
+    || chart.valueModeOptions;
+
+  const valueModeToolbarStacked = Boolean(chart.valueModeToolbarStacked);
+  const valueModeMetricLabelId = `${chartAnchorId(chart)}-metric-label`;
+
+  const valueModeToggleButtons = activeValueModeOptions?.length ? (
+    <GroupByToggle
+      role="group"
+      aria-labelledby={
+        chart.valueModeToolbarLabel ? valueModeMetricLabelId : undefined
+      }
+      aria-label={chart.valueModeToolbarLabel ? undefined : chart.valueModeToggleAriaLabel || "Chart value display"}
+      $compact={valueModeCompact}
+    >
+      {activeValueModeOptions.map((option) => (
+        <GroupByButton
+          key={option.key}
+          type="button"
+          title={option.toggleTitle || option.label}
+          $active={resolvedChart.valueMode === option.key}
+          $compact={valueModeCompact}
+          aria-pressed={resolvedChart.valueMode === option.key}
+          onClick={() => setValueMode(option.key)}
+        >
+          {option.label}
+        </GroupByButton>
+      ))}
+    </GroupByToggle>
+  ) : null;
+
+  const valueModeToggle = activeValueModeOptions?.length ? (
+    valueModeToolbarStacked && chart.valueModeToolbarLabel ? (
+      <div className="cultural-parcels-metric__toolbar-group chart-metric-toolbar">
+        <ValueModeLabel id={valueModeMetricLabelId}>{chart.valueModeToolbarLabel}</ValueModeLabel>
+        {valueModeToggleButtons}
+      </div>
+    ) : (
+      <ValueModeToolbar className="chart-metric-toolbar" $aboveTitle={valueModeAboveTitle}>
+        {chart.valueModeToolbarLabel ? (
+          <ValueModeLabel id={valueModeMetricLabelId}>{chart.valueModeToolbarLabel}</ValueModeLabel>
+        ) : null}
+        {valueModeToggleButtons}
+      </ValueModeToolbar>
+    )
+  ) : null;
+
+  const culturalParcelsMeasureToggle = chart.groupByOptions?.length ? (
+    <GroupByToggle
+      role="group"
+      aria-label={chart.groupByToggleAriaLabel || "Measure chart data by"}
+      $compact
+    >
+      {chart.groupByOptions.map((option) => (
+        <GroupByButton
+          key={option.key}
+          type="button"
+          $active={resolvedChart.groupBy === option.key}
+          $compact
+          aria-pressed={resolvedChart.groupBy === option.key}
+          onClick={() => setGroupBy(option.key)}
+        >
+          {option.label}
+        </GroupByButton>
+      ))}
+    </GroupByToggle>
+  ) : null;
+
+  const culturalParcelsMetricToolbars = culturalParcelsToolbar ? (
+    <div className="cultural-parcels-metric__toolbar-row">
+      <div className="cultural-parcels-metric__toolbar-group" aria-label="Measure by">
+        <ValueModeLabel>MEASURE BY</ValueModeLabel>
+        {culturalParcelsMeasureToggle}
+      </div>
+      <div className="cultural-parcels-metric__toolbar-group">
+        <ValueModeLabel id={`${chartAnchorId(chart)}-show-as-label`}>SHOW AS</ValueModeLabel>
+        <GroupByToggle
+          role="group"
+          aria-labelledby={`${chartAnchorId(chart)}-show-as-label`}
+          $compact
+        >
+          {activeValueModeOptions?.map((option) => (
+            <GroupByButton
+              key={option.key}
+              type="button"
+              $active={resolvedChart.valueMode === option.key}
+              $compact
+              aria-pressed={resolvedChart.valueMode === option.key}
+              onClick={() => setValueMode(option.key)}
+            >
+              {option.label}
+            </GroupByButton>
+          ))}
+        </GroupByToggle>
+      </div>
+    </div>
   ) : null;
 
   return (
@@ -412,6 +489,7 @@ const ChartDetails = ({
       className={["chart-wrapper", wrapperClassName].filter(Boolean).join(" ")}
       ref={chartWrapperRef}
     >
+      {culturalParcelsMetricToolbars}
       {valueModeAboveTitle ? valueModeToggle : null}
       <ChartHeader className={headerClassName}>
         {hideOuterTitle ? (
@@ -495,7 +573,7 @@ const ChartDetails = ({
           </ButtonGroup>
         )}
       </ChartHeader>
-      {chart.groupByOptions?.length ? (
+      {!culturalParcelsToolbar && chart.groupByOptions?.length ? (
         <GroupByToggle
           role="group"
           aria-label={chart.groupByToggleAriaLabel || "Group chart data by"}
@@ -513,7 +591,7 @@ const ChartDetails = ({
           ))}
         </GroupByToggle>
       ) : null}
-      {!valueModeAboveTitle ? valueModeToggle : null}
+      {!culturalParcelsToolbar && !valueModeAboveTitle ? valueModeToggle : null}
       {chartChildren}
       {chart.caveat ? (
         <div className="caveat">
@@ -529,13 +607,15 @@ const ChartDetails = ({
             {' '}
             {chart.source || 'Unknown'}
           </div>
-          <div className="timeframe">
-            Years:
-            {' '}
-            {timeframe}
-          </div>
+          {chart.hideTimeframe ? null : (
+            <div className="timeframe">
+              Years:
+              {' '}
+              {timeframe}
+            </div>
+          )}
         </div>
-        {resolvedChart.methodology ? (
+        {!chart.hideMethodology && resolvedChart.methodology ? (
           <div className="methodology">
             Methodology:
             {' '}
@@ -622,6 +702,7 @@ ChartDetails.propTypes = {
     valueModePlacement: PropTypes.oneOf(["above-title", "below-title"]),
     valueModeCompact: PropTypes.bool,
     valueModeToolbarLabel: PropTypes.string,
+    valueModeToolbarStacked: PropTypes.bool,
     valueModeTitleSuffix: PropTypes.bool,
     valueModeToggleAriaLabel: PropTypes.string,
     filterViewData: PropTypes.func,
