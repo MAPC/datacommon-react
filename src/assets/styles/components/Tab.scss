@@ -181,6 +181,23 @@
         background: #f8fafc;
       }
 
+      .mhc-inventory-map__empty-state {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        min-height: 400px;
+        border: 1px solid rgba(0, 0, 0, 0.12);
+        border-radius: 4px;
+        background: #f8fafc;
+        text-align: center;
+
+        .mhc-inventory-map__sidebar-empty {
+          margin: 0;
+          font-size: 0.875rem;
+        }
+      }
+
       .mhc-inventory-map__map-wrap .mapboxgl-ctrl-top-right {
         top: 10px;
         right: 10px;
@@ -558,9 +575,30 @@
     flex: 0 1 22rem;
     max-width: min(40rem, 46%);
 
+    .gauge-header {
+      align-items: flex-start;
+      margin-bottom: 0.35rem;
+    }
+
+    h3.chart__title {
+      text-align: left;
+      width: 100%;
+    }
+
+    .chart-header--cultural-parcels-title {
+      display: block;
+      margin-bottom: 0.5rem;
+    }
+
     .chart-header--stat-toolbar {
       justify-content: flex-end;
       margin-bottom: 0.35rem;
+    }
+
+    .chart-details-buttons--above-metric-card {
+      justify-content: flex-end;
+      width: 100%;
+      margin: 0 0 0.65rem;
     }
 
     .cultural-parcels-metric__toolbar-row {
@@ -568,7 +606,7 @@
       flex-wrap: wrap;
       align-items: flex-end;
       gap: 1.25rem 2rem;
-      margin-bottom: 1rem;
+      margin: 0 0 0.85rem;
     }
 
     .cultural-parcels-metric__toolbar-group {

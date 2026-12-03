@@ -12,8 +12,6 @@ import {
   sortKeys,
   splitPhrase,
 } from "../../utils/charts";
-import { isArray } from "vega";
-
 const primaryColors = Array.from(colors.CHART.PRIMARY.values());
 const extendedColors = Array.from(colors.CHART.EXTENDED.values());
 
@@ -159,6 +157,33 @@ const StackedBarChart = (props) => {
     // Guard: ensure we have data
     if (!props.data || !Array.isArray(props.data) || props.data.length === 0) {
       renderBlankChart();
+      return;
+    }
+
+    // All series are empty (e.g. every land-use type has a 0 count):
+    // show the no-data message without drawing axes or bars.
+    if (props.data.every((d) => !d.y)) {
+      const noDataMessage = props.chart?.noDataMessage || "No data was found for this timeframe.";
+      const chartWidth = props.width || container.width;
+      const chartHeight = props.height || props.chart?.height || container.height;
+      const width = chartWidth - defaultMargin.left - defaultMargin.right;
+      const height = chartHeight - defaultMargin.top - defaultMargin.bottom;
+
+      chart.selectAll("*").remove();
+      if (svgRef.current) svgRef.current.selectAll(".axis-label").remove();
+      if (legendContainerRef.current) {
+        d3.select(legendContainerRef.current).selectAll("*").remove();
+      }
+
+      chart
+        .append("text")
+        .attr("class", "missing-data")
+        .attr("x", width / 2)
+        .attr("y", height / 2 - 12)
+        .attr("dy", "12")
+        .style("text-anchor", "middle")
+        .text(noDataMessage);
+      applyChartSvgTextTypography(svgRef.current);
       return;
     }
 
@@ -792,21 +817,6 @@ const StackedBarChart = (props) => {
       });
     } else {
       xAxisLabelNode.text(xAxisLabelText);
-    }
-
-    // Add a no data message if there's no data
-    if (isArray(props.data) && props.data.length > 0 && props.data.every(d => !d.y)) {
-      const noDataMessage = props.chart?.noDataMessage || "No data was found for this timeframe.";
-      chart
-        .append("text")
-        .attr("x", 280)
-        .attr("y", 250)
-        .attr("text-anchor", "middle")
-        .attr("class", "gauge-text")
-        .attr("font-size", "18")
-        .attr("font-weight", "400")
-        .attr("fill", "black")
-        .text(noDataMessage);
     }
 
     // Add legend
