@@ -1108,6 +1108,7 @@ const BrowserPage = () => {
     setSelectedSources([]);
     setSelectedGeoFilters([]);
     setFilterToFavorites(false);
+    setFilterToNonActive(false);
     setSearchQuery('');
   };
 
