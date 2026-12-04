@@ -416,16 +416,6 @@ export async function exportChartImageBlob(chartWrapper, { chartTitle = 'Chart T
     const profileMetricExportRoot = profileMetricChart || culturalParcelsMetricChart;
     const gaugeChart = chartWrapper.querySelector('.GaugeChart');
 
-    // #region agent log
-    {
-      const gridEl = chartWrapper.querySelector('.profile-metric-grid');
-      const gridPanels = chartWrapper.querySelectorAll('.profile-metric__panel');
-      const chartSvg = chartWrapper.querySelector('.chart svg');
-      const anySvg = chartWrapper.querySelector('svg');
-      fetch('http://127.0.0.1:7409/ingest/58c56e26-075b-4fb7-bb80-86f235efee2a',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'352587'},body:JSON.stringify({sessionId:'352587',location:'exportChartImage.js:export-entry',message:'exportChartImageBlob entry',data:{hasProfileMetricChart:!!profileMetricChart,hasCulturalParcelsMetricChart:!!culturalParcelsMetricChart,hasProfileMetricGridChart:!!profileMetricGridChart,gridPanelCount:gridPanels.length,gridTemplateColumns:gridEl?.style?.gridTemplateColumns||null,wrapperClientWidth:chartWrapper.clientWidth,chartSvgFound:!!chartSvg,firstSvgParentClass:anySvg?.parentElement?.className?.slice?.(0,80)||null,chartTitle},timestamp:Date.now(),hypothesisId:'A'})}).catch(()=>{});
-    }
-    // #endregion
-
     let clonedSvg;
     let svgWidth;
     let svgHeight;
@@ -442,20 +432,12 @@ export async function exportChartImageBlob(chartWrapper, { chartTitle = 'Chart T
       svgWidth = built.width;
       svgHeight = built.height;
       chartType = profileMetricGridChart ? 'profile-metric-grid' : 'profile-metric';
-      // #region agent log
-      const panel = findProfileMetricPanel(chartWrapper);
-      const gridPanels = chartWrapper.querySelectorAll('.profile-metric-grid .profile-metric__panel');
-      fetch('http://127.0.0.1:7409/ingest/58c56e26-075b-4fb7-bb80-86f235efee2a',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'352587'},body:JSON.stringify({sessionId:'352587',location:'exportChartImage.js:branch-profile-metric',message:'took profile-metric export branch',data:{svgWidth,svgHeight,exportMethod:built.exportMethod,chartType,panelCount:built.panelCount ?? gridPanels.length,culturalParcels:!!culturalParcelsMetricChart,gridChart:!!profileMetricGridChart},timestamp:Date.now(),hypothesisId:'E'})}).catch(()=>{});
-      // #endregion
     } else {
       // Get the SVG element: prefer the main chart SVG, not small icon SVGs
       let svg = chartWrapper.querySelector('.chart svg');
       if (!svg) {
         svg = chartWrapper.querySelector('svg');
       }
-      // #region agent log
-      fetch('http://127.0.0.1:7409/ingest/58c56e26-075b-4fb7-bb80-86f235efee2a',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'352587'},body:JSON.stringify({sessionId:'352587',location:'exportChartImage.js:svg-select',message:'selected svg for clone',data:{hasProfileMetricGridChart:!!profileMetricGridChart,usedChartSvgSelector:!!chartWrapper.querySelector('.chart svg'),svgWidthAttr:svg?.getAttribute?.('width'),svgHeightAttr:svg?.getAttribute?.('height'),svgClass:svg?.getAttribute?.('class'),parentTag:svg?.parentElement?.tagName},timestamp:Date.now(),hypothesisId:'A'})}).catch(()=>{});
-      // #endregion
       if (!svg) {
         throw new Error('SVG not found');
       }
@@ -551,9 +533,6 @@ export async function exportChartImageBlob(chartWrapper, { chartTitle = 'Chart T
           clonedSvg.setAttribute('viewBox', `0 0 ${svgWidth} ${svgHeight}`);
         }
       }
-      // #region agent log
-      fetch('http://127.0.0.1:7409/ingest/58c56e26-075b-4fb7-bb80-86f235efee2a',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'352587'},body:JSON.stringify({sessionId:'352587',location:'exportChartImage.js:branch-svg-clone',message:'svg clone branch dimensions',data:{chartType,svgWidth,svgHeight,horizontalStackedBar:!!(chartType==='stacked-bar'&&chartWrapper.querySelector('.StackedBarChart--horizontal'))},timestamp:Date.now(),hypothesisId:'C'})}).catch(()=>{});
-      // #endregion
     }
 
     const isSpeedTestMetrics =

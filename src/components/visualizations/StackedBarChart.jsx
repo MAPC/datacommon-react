@@ -421,13 +421,7 @@ const StackedBarChart = (props) => {
         const formattedValue = typeof value === "number"
           ? isPercentChart
             ? `${value.toFixed(1)}%`
-            : isIntegerCountAxis
-              ? formatCountAxisValue(value)
-              : value > 0 && value < 1
-                ? `${(value * 100).toFixed(1)}%`
-                : value % 1 === 0
-                  ? d3.format(",")(value)
-                  : d3.format(",.2f")(value)
+            : formatBarEndLabel(value)
           : isIntegerCountAxis
             ? "0"
             : value;
