@@ -533,7 +533,7 @@ const culturalEntertainmentParcelsMetricTransformer = (tables, chart, displayNam
   const groupBy = chart.groupBy || chart.defaultGroupBy || "parcels";
   const valueMode = chart.valueMode || chart.defaultValueMode || "count";
   const municipality = displayName || row.municipality || "this municipality";
-  const subtitle = `${municipality}`;
+
 
   if (groupBy === "land_area") {
     const culturalSqft = Number(row.cultural_lot_size_sqft);
@@ -546,8 +546,7 @@ const culturalEntertainmentParcelsMetricTransformer = (tables, chart, displayNam
       const primaryValue = formatCulturalParcelsSharePercent(pct);
       const hasData = Boolean(primaryValue && culturalAcres && totalAcres);
       return [{
-        cardTitle: "Land used for culture and entertainment",
-        subtitle,
+        cardTitle: `Land used for culture and entertainment in ${municipality}`,
         primaryValue,
         primarySuffix: "of total land area",
         secondaryLine: hasData ? `${culturalAcres} of ${totalAcres} acres` : "",
@@ -557,11 +556,10 @@ const culturalEntertainmentParcelsMetricTransformer = (tables, chart, displayNam
 
     const hasData = Boolean(culturalAcres && totalAcres);
     return [{
-      cardTitle: "Land used for culture and entertainment",
-      subtitle,
+      cardTitle: `Land used for culture and entertainment in ${municipality}`,
       primaryValue: culturalAcres,
       primarySuffix: "acres",
-      secondaryLine: hasData ? `out of ${totalAcres} acres in ${municipality}` : "",
+      secondaryLine: hasData ? `out of ${totalAcres} acres`:"",
       hasData,
     }];
   }
@@ -576,10 +574,9 @@ const culturalEntertainmentParcelsMetricTransformer = (tables, chart, displayNam
     const culturalFormatted = Number.isFinite(culturalCount) ? formatCulturalParcelsCount(culturalCount) : "";
     const hasData = Boolean(primaryValue && culturalFormatted && totalFormatted);
     return [{
-      cardTitle: "Cultural and entertainment parcels",
-      subtitle,
+      cardTitle: `Cultural and entertainment parcels in ${municipality}`,
       primaryValue,
-      primarySuffix: "of all parcels",
+      primarySuffix: `of all parcels`,
       secondaryLine: hasData ? `${culturalFormatted} of ${totalFormatted} parcels` : "",
       hasData,
     }];
@@ -588,11 +585,10 @@ const culturalEntertainmentParcelsMetricTransformer = (tables, chart, displayNam
   const hasData = Number.isFinite(culturalCount) && totalFormatted;
   const parcelWord = culturalCount === 1 ? "parcel" : "parcels";
   return [{
-    cardTitle: "Cultural and entertainment parcels",
-    subtitle,
+    cardTitle: `Cultural and entertainment parcels in ${municipality}`,
     primaryValue: Number.isFinite(culturalCount) ? formatCulturalParcelsCount(culturalCount) : "",
     primarySuffix: parcelWord,
-    secondaryLine: hasData ? `out of ${totalFormatted} parcels in ${municipality}` : "",
+    secondaryLine: hasData ? `out of ${totalFormatted} parcels` : "",
     hasData: Boolean(hasData),
   }];
 };
@@ -3145,7 +3141,7 @@ export default {
       },
     },
     industry_share_map_config: {
-      title: "Creative Enterprises",
+      title: "Creative Enterprises Map",
       database: "ds",
       schema: "tabular",
       table: "creative_economy_ct",
@@ -3190,7 +3186,6 @@ export default {
     cultural_entertainment_land_use: {
       type: "cultural-parcels-metric",
       title: "Cultural and Entertainment Properties",
-      hideOuterTitle: true,
       metricToolbarVariant: "cultural-parcels",
       groupByOptions: culturalEntertainmentLandUseGroupBy,
       defaultGroupBy: "parcels",

@@ -107,26 +107,6 @@ function fitMapToTown(map, townFeature, { duration = 450, maxZoom = 14 } = {}) {
   if (!map || !townFeature?.geometry) return;
   const runFit = () => {
     const bounds = geometryToBounds(townFeature.geometry);
-  // #region agent log
-    fetch("http://127.0.0.1:7409/ingest/58c56e26-075b-4fb7-bb80-86f235efee2a", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Debug-Session-Id": "aaf54d" },
-      body: JSON.stringify({
-        sessionId: "aaf54d",
-        runId: "pre-fix",
-        hypothesisId: "D",
-        location: "CulturalEntertainmentParcelsMap.jsx:fitMapToTown",
-        message: "fitMapToTown run",
-        data: {
-          hasBounds: Boolean(bounds),
-          styleLoaded: map.isStyleLoaded(),
-          geomType: townFeature.geometry?.type,
-          zoomBefore: map.getZoom(),
-        },
-        timestamp: Date.now(),
-      }),
-    }).catch(() => {});
-  // #endregion
     if (!bounds) return;
     map.resize();
     map.fitBounds(bounds, {
@@ -186,37 +166,7 @@ function setSelectedHighlight(map, feature) {
         },
       ],
     });
-  // #region agent log
-    fetch("http://127.0.0.1:7409/ingest/58c56e26-075b-4fb7-bb80-86f235efee2a", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Debug-Session-Id": "aaf54d" },
-      body: JSON.stringify({
-        sessionId: "aaf54d",
-        runId: "pre-fix",
-        hypothesisId: "B",
-        location: "CulturalEntertainmentParcelsMap.jsx:setSelectedHighlight",
-        message: "highlight setData ok",
-        data: { hasLayerKey: Boolean(feature.layer), geomType: feature.geometry?.type },
-        timestamp: Date.now(),
-      }),
-    }).catch(() => {});
-  // #endregion
   } catch (err) {
-  // #region agent log
-    fetch("http://127.0.0.1:7409/ingest/58c56e26-075b-4fb7-bb80-86f235efee2a", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Debug-Session-Id": "aaf54d" },
-      body: JSON.stringify({
-        sessionId: "aaf54d",
-        runId: "pre-fix",
-        hypothesisId: "B",
-        location: "CulturalEntertainmentParcelsMap.jsx:setSelectedHighlight",
-        message: "highlight setData error",
-        data: { error: String(err) },
-        timestamp: Date.now(),
-      }),
-    }).catch(() => {});
-  // #endregion
     console.error("Cultural parcels highlight failed", err);
   }
 }
@@ -232,6 +182,7 @@ export default function CulturalEntertainmentParcelsMap({
   const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
   const loadGenerationRef = useRef(0);
+  const parcelFcRef = useRef(EMPTY_FC);
 
   const [mapReady, setMapReady] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -344,7 +295,7 @@ export default function CulturalEntertainmentParcelsMap({
     applyOutline();
   }, [allMunicipalBoundariesFc, selectedTownFeature]);
 
-  const loadParcels = useCallback(async () => {
+  const loadParcelData = useCallback(async () => {
     const loadGeneration = (loadGenerationRef.current += 1);
     setLoading(true);
     setLoadError(null);
@@ -354,37 +305,48 @@ export default function CulturalEntertainmentParcelsMap({
 
     try {
       const fc = await fetchCulturalEntertainmentParcels(profileTownName);
+      if (loadGeneration !== loadGenerationRef.current) return;
+
+      parcelFcRef.current = fc;
+      const count = fc.features?.length ?? 0;
+      setFeatureCount(count);
+
       const liveMap = mapRef.current;
-      if (loadGeneration !== loadGenerationRef.current || !liveMap) return;
-
-      await waitForMapStyle(liveMap);
-
-      const src = liveMap.getSource(PARCELS_SOURCE);
-      if (src) src.setData(fc);
-      setFeatureCount(fc.features?.length ?? 0);
-      const townFeature = selectedTownFeatureRef.current?.geometry
-        ? selectedTownFeatureRef.current
-        : defaultMunicipalFeature;
-      fitMapToTown(liveMap, townFeature, { maxZoom: 14 });
-      syncOverlayOrder(liveMap);
+      if (liveMap && count > 0) {
+        await waitForMapStyle(liveMap);
+        const src = liveMap.getSource(PARCELS_SOURCE);
+        if (src) src.setData(fc);
+        const townFeature = selectedTownFeatureRef.current?.geometry
+          ? selectedTownFeatureRef.current
+          : defaultMunicipalFeature;
+        fitMapToTown(liveMap, townFeature, { maxZoom: 14 });
+        syncOverlayOrder(liveMap);
+      }
     } catch (err) {
       console.error("CulturalEntertainmentParcelsMap load failed", err);
       setLoadError(err.message || "Could not load cultural and entertainment parcels.");
+      parcelFcRef.current = EMPTY_FC;
       const src = mapRef.current?.getSource(PARCELS_SOURCE);
       if (src) src.setData(EMPTY_FC);
       setFeatureCount(0);
-      if (mapRef.current && townFeatureForFit?.geometry) {
-        fitMapToTown(mapRef.current, townFeatureForFit);
-      }
     } finally {
       if (loadGeneration === loadGenerationRef.current) {
         setLoading(false);
       }
     }
-  }, [profileTownName, defaultMunicipalFeature, townFeatureForFit]);
+  }, [profileTownName, defaultMunicipalFeature]);
+
+  const showMap = !loading && !loadError && (featureCount ?? 0) > 0;
+  const showNoData = !loading && !loadError && featureCount === 0;
 
   useEffect(() => {
-    if (!mapContainerRef.current) return undefined;
+    if (!profileTownName) return undefined;
+    loadParcelData();
+    return undefined;
+  }, [profileTownName, loadParcelData]);
+
+  useEffect(() => {
+    if (!showMap || !mapContainerRef.current) return undefined;
 
     const map = new mapboxgl.Map({
       container: mapContainerRef.current,
@@ -398,45 +360,11 @@ export default function CulturalEntertainmentParcelsMap({
 
     const onClick = (e) => {
       const f = e.features?.[0];
-  // #region agent log
-      fetch("http://127.0.0.1:7409/ingest/58c56e26-075b-4fb7-bb80-86f235efee2a", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Debug-Session-Id": "aaf54d" },
-        body: JSON.stringify({
-          sessionId: "aaf54d",
-          runId: "pre-fix",
-          hypothesisId: "A",
-          location: "CulturalEntertainmentParcelsMap.jsx:onClick",
-          message: "parcel layer click",
-          data: {
-            featureCount: e.features?.length ?? 0,
-            hasProps: Boolean(f?.properties),
-            propKeys: f?.properties ? Object.keys(toPlainProperties(f.properties)).slice(0, 8) : [],
-          },
-          timestamp: Date.now(),
-        }),
-      }).catch(() => {});
-  // #endregion
       if (!f?.properties) return;
       try {
         setSelectedFeature(toPlainProperties(f.properties));
         setSelectedHighlight(map, f);
       } catch (err) {
-  // #region agent log
-        fetch("http://127.0.0.1:7409/ingest/58c56e26-075b-4fb7-bb80-86f235efee2a", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "X-Debug-Session-Id": "aaf54d" },
-          body: JSON.stringify({
-            sessionId: "aaf54d",
-            runId: "pre-fix",
-            hypothesisId: "A",
-            location: "CulturalEntertainmentParcelsMap.jsx:onClick",
-            message: "parcel click handler error",
-            data: { error: String(err) },
-            timestamp: Date.now(),
-          }),
-        }).catch(() => {});
-  // #endregion
         console.error("Cultural parcels selection failed", err);
       }
     };
@@ -551,6 +479,16 @@ export default function CulturalEntertainmentParcelsMap({
       map.on("mouseenter", LINE_LAYER, onEnter);
       map.on("mouseleave", LINE_LAYER, onLeave);
 
+      const parcelsSrc = map.getSource(PARCELS_SOURCE);
+      if (parcelsSrc) parcelsSrc.setData(parcelFcRef.current);
+
+      const townFeature = selectedTownFeatureRef.current?.geometry
+        ? selectedTownFeatureRef.current
+        : defaultMunicipalFeature;
+      if (townFeature?.geometry) {
+        fitMapToTown(map, townFeature, { maxZoom: 14 });
+      }
+
       syncOverlayOrder(map);
       setMapReady(true);
       requestAnimationFrame(() => map.resize());
@@ -564,12 +502,7 @@ export default function CulturalEntertainmentParcelsMap({
       mapRef.current = null;
       setMapReady(false);
     };
-  }, []);
-
-  useEffect(() => {
-    if (!mapReady || !profileTownName) return;
-    loadParcels();
-  }, [mapReady, profileTownName, loadParcels]);
+  }, [showMap, profileTownName, defaultMunicipalFeature]);
 
   useEffect(() => {
     if (!mapReady || !townFeatureForFit?.geometry) return undefined;
@@ -723,16 +656,40 @@ export default function CulturalEntertainmentParcelsMap({
   return (
     <section className="mhc-inventory-map cultural-parcels-map" aria-labelledby="cultural-parcels-map-title">
       <h4 id="cultural-parcels-map-title" className="chart__title" style={{ marginBottom: "0.75rem" }}>
-        Cultural and Entertainment Properties
+        Cultural and Entertainment Properties Parcels Map in {municipalityName}
       </h4>
-    {/*   <p className="metadata" style={{ marginBottom: "0.65rem" }}>
-        Parcels in {municipalityName}
-      </p> */}
+  
       {loadError ? (
         <p className="metadata" style={{ color: "#b45309" }}>
           {loadError}
         </p>
       ) : null}
+      {loading ? (
+        <div
+          className="mhc-inventory-map__loading-placeholder"
+          aria-live="polite"
+          aria-busy="true"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 8,
+            minHeight: "8rem",
+            padding: "1rem 0",
+            color: "#4a4a4a",
+          }}
+        >
+          <MoonLoader color="#1f4e46" size={40} />
+          <span className="mhc-inventory-map__loading-title">Loading parcels…</span>
+        </div>
+      ) : null}
+      {showNoData ? (
+        <div className="mhc-inventory-map__empty-state" role="status" aria-live="polite">
+          <p className="mhc-inventory-map__sidebar-empty">No data available</p>
+        </div>
+      ) : null}
+      {showMap ? (
       <div className="mhc-inventory-map__layout">
         <div className="mhc-inventory-map__map-wrap">
           <div className="mhc-inventory-map__map-controls">
@@ -801,12 +758,6 @@ export default function CulturalEntertainmentParcelsMap({
             role="img"
             aria-label="Map of cultural and entertainment parcels"
           />
-          {loading ? (
-            <div className="mhc-inventory-map__loading-mask" aria-live="polite" aria-busy="true">
-              <MoonLoader color="#1f4e46" size={40} />
-              <span className="mhc-inventory-map__loading-title">Loading parcels…</span>
-            </div>
-          ) : null}
         </div>
         <aside className="mhc-inventory-map__sidebar" aria-live="polite">
           <div className="mhc-inventory-map__sidebar-body">
@@ -831,6 +782,7 @@ export default function CulturalEntertainmentParcelsMap({
           </div>
         </aside>
       </div>
+      ) : null}
       <div className="metadata mhc-inventory-map__source">
         <div className="source-timeframe">
           <div className="source">Source: MAPC Massachusetts Land Parcels</div>

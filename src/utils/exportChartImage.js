@@ -79,82 +79,326 @@ const estimateMetadataExportHeight = (metadata, contentWidth) => {
   return height;
 };
 
-const buildProfileMetricChartSvg = (chartWrapper, cardW) => {
+const findProfileMetricPanel = (chartWrapper) =>
+  chartWrapper.querySelector('.CulturalEntertainmentParcelsMetricChart .profile-metric__panel')
+  || chartWrapper.querySelector('.ProfileMetricChart .profile-metric__panel')
+  || chartWrapper.querySelector('.profile-metric__panel');
+
+const pickExportFontFamily = (computedFontFamily) => {
+  const raw = computedFontFamily || CHART_SVG_FONT_FAMILY;
+  if (/skolar/i.test(raw)) return CHART_SVG_FONT_FAMILY;
+  return raw;
+};
+
+const pickExportFill = (color) => {
+  if (!color || color === 'rgba(0, 0, 0, 0)' || color === 'transparent') return '#1e293b';
+  return color;
+};
+
+const applyComputedTextStyle = (textNode, cs) => {
+  textNode.setAttribute('font-family', pickExportFontFamily(cs.fontFamily));
+  textNode.setAttribute('font-size', cs.fontSize);
+  textNode.setAttribute('font-weight', cs.fontWeight);
+  textNode.setAttribute('font-style', cs.fontStyle);
+  textNode.setAttribute('fill', pickExportFill(cs.color));
+  if (cs.letterSpacing && cs.letterSpacing !== 'normal') {
+    textNode.setAttribute('letter-spacing', cs.letterSpacing);
+  }
+};
+
+const profileMetricBlockTop = (element, panel) => {
+  const panelRect = panel.getBoundingClientRect();
+  const elRect = element.getBoundingClientRect();
+  if (panelRect.height > 0 && elRect.height >= 0) {
+    return elRect.top - panelRect.top;
+  }
+  let offset = 0;
+  let node = element;
+  while (node && node !== panel) {
+    offset += node.offsetTop || 0;
+    node = node.offsetParent;
+    if (node && !panel.contains(node)) break;
+  }
+  return offset;
+};
+
+const profileMetricTextBaseline = (element, panel) => {
+  const cs = window.getComputedStyle(element);
+  const fontSize = parseFloat(cs.fontSize) || 15;
+  return profileMetricBlockTop(element, panel) + fontSize * 0.88;
+};
+
+const profileMetricTextX = (element, panel, fallbackX) => {
+  const panelRect = panel.getBoundingClientRect();
+  const elRect = element.getBoundingClientRect();
+  if (panelRect.width > 0) {
+    return elRect.left - panelRect.left;
+  }
+  return fallbackX;
+};
+
+const profileMetricElementLines = (element, innerW) => {
+  const text = element?.textContent?.trim();
+  if (!text) return [];
+  const cs = window.getComputedStyle(element);
+  const fontSize = parseFloat(cs.fontSize) || 15;
+  const lineHeight = parseFloat(cs.lineHeight) || fontSize * 1.4;
+  const isMultiline = element.clientHeight > lineHeight * 1.45;
+  if (!isMultiline) return [text];
+  return wrapText(text, wrapWidthForFont(innerW, cs.fontSize));
+};
+
+const buildCanvasFont = (cs) => {
+  const style = cs.fontStyle && cs.fontStyle !== 'normal' ? `${cs.fontStyle} ` : '';
+  const weight = cs.fontWeight || '500';
+  const size = cs.fontSize || '12px';
+  const family = pickExportFontFamily(cs.fontFamily);
+  return `${style}${weight} ${size} ${family}`;
+};
+
+const wrapTextWithCanvas = (textContent, maxWidth, cs) => {
+  if (!textContent || maxWidth <= 0) return [];
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    return wrapText(textContent, wrapWidthForFont(maxWidth, cs.fontSize));
+  }
+  ctx.font = buildCanvasFont(cs);
+  const words = textContent.split(/\s+/).filter(Boolean);
+  const lines = [];
+  let current = '';
+  words.forEach((word) => {
+    const test = current ? `${current} ${word}` : word;
+    if (ctx.measureText(test).width > maxWidth && current) {
+      lines.push(current);
+      current = word;
+    } else {
+      current = test;
+    }
+  });
+  if (current) lines.push(current);
+  return lines.length ? lines : [textContent];
+};
+
+const profileMetricGridCardLabelLines = (labelEl, innerW) => {
+  const text = labelEl?.textContent?.trim();
+  if (!text) return [];
+  const cs = window.getComputedStyle(labelEl);
+  const wrapWidth = Math.max(40, labelEl.clientWidth || innerW);
+  return wrapTextWithCanvas(text, wrapWidth, cs);
+};
+
+const wrapWidthForFont = (maxWidth, fontSize) => {
+  const px = parseFloat(fontSize) || 15;
+  const charWidth = Math.max(5.5, px * 0.52);
+  return Math.max(40, Math.floor(maxWidth / charWidth));
+};
+
+const appendStyledText = (svg, ns, {
+  x,
+  startY,
+  lines,
+  styleEl,
+  lineHeightPx,
+}) => {
+  if (!lines.length || !styleEl) return startY;
+  const cs = window.getComputedStyle(styleEl);
+  const lineHeight = lineHeightPx || parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.4;
+  let y = startY;
+  lines.forEach((line) => {
+    const t = document.createElementNS(ns, 'text');
+    t.setAttribute('x', String(x));
+    t.setAttribute('y', String(y));
+    applyComputedTextStyle(t, cs);
+    t.textContent = line;
+    svg.appendChild(t);
+    y += lineHeight;
+  });
+  return y;
+};
+
+const appendProfileMetricPanelToGroup = (parent, ns, panel) => {
+  const panelRect = panel.getBoundingClientRect();
+  const cardW = Math.ceil(panelRect.width) || panel.offsetWidth || 120;
+  const cardH = Math.ceil(Math.max(panel.offsetHeight, panel.scrollHeight, panelRect.height));
+  const isGridCard = panel.classList.contains('profile-metric__panel--grid-card');
+
+  const panelCs = window.getComputedStyle(panel);
+  const padL = parseFloat(panelCs.paddingLeft) || 24;
+  const innerW = Math.max(80, cardW - padL - (parseFloat(panelCs.paddingRight) || 24));
+  const borderRadius = parseFloat(panelCs.borderTopLeftRadius) || 12;
+
+  const bg = document.createElementNS(ns, 'rect');
+  bg.setAttribute('width', String(cardW));
+  bg.setAttribute('height', String(cardH));
+  bg.setAttribute('rx', String(borderRadius));
+  bg.setAttribute('fill', pickExportFill(panelCs.backgroundColor));
+  bg.setAttribute('stroke', panelCs.borderColor || '#e2e8f0');
+  bg.setAttribute('stroke-width', panelCs.borderWidth || '1');
+  parent.appendChild(bg);
+
+  const labelEl = panel.querySelector('.profile-metric__label');
+  const subtitleEl = panel.querySelector('.profile-metric__context--subtitle');
+  const valueMainEl = panel.querySelector('.profile-metric__value-main');
+  const valueSuffixEl = panel.querySelector('.profile-metric__value-suffix');
+  const simpleValueEl = panel.querySelector('.profile-metric__value:not(.profile-metric__value--with-suffix)');
+  const secondaryEl = panel.querySelector(
+    '.profile-metric__body > .profile-metric__context:not(.profile-metric__context--subtitle)',
+  );
+  const emptyEl = panel.querySelector('.profile-metric__empty');
+
+  const valueRowEl = panel.querySelector('.profile-metric__value--with-suffix');
+  const valueRowBaseline = valueRowEl
+    ? profileMetricTextBaseline(valueMainEl || valueRowEl, panel)
+    : null;
+
+  let labelInkBottom = 0;
+  if (labelEl?.textContent?.trim()) {
+    const labelLines = isGridCard
+      ? profileMetricGridCardLabelLines(labelEl, innerW)
+      : profileMetricElementLines(labelEl, innerW);
+    labelInkBottom = appendStyledText(parent, ns, {
+      x: profileMetricTextX(labelEl, panel, padL),
+      startY: profileMetricTextBaseline(labelEl, panel),
+      lines: labelLines,
+      styleEl: labelEl,
+    });
+  }
+
+  if (subtitleEl?.textContent?.trim()) {
+    appendStyledText(parent, ns, {
+      x: profileMetricTextX(subtitleEl, panel, padL),
+      startY: profileMetricTextBaseline(subtitleEl, panel),
+      lines: profileMetricElementLines(subtitleEl, innerW),
+      styleEl: subtitleEl,
+    });
+  }
+
+  if (valueMainEl?.textContent?.trim()) {
+    const mainText = document.createElementNS(ns, 'text');
+    const mainCs = window.getComputedStyle(valueMainEl);
+    mainText.setAttribute('x', String(profileMetricTextX(valueMainEl, panel, padL)));
+    mainText.setAttribute('y', String(valueRowBaseline ?? profileMetricTextBaseline(valueMainEl, panel)));
+    applyComputedTextStyle(mainText, mainCs);
+    mainText.textContent = valueMainEl.textContent.trim();
+    parent.appendChild(mainText);
+  }
+
+  if (valueSuffixEl?.textContent?.trim()) {
+    const suffixText = document.createElementNS(ns, 'text');
+    suffixText.setAttribute('x', String(profileMetricTextX(valueSuffixEl, panel, padL)));
+    suffixText.setAttribute('y', String(valueRowBaseline ?? profileMetricTextBaseline(valueSuffixEl, panel)));
+    applyComputedTextStyle(suffixText, window.getComputedStyle(valueSuffixEl));
+    suffixText.textContent = valueSuffixEl.textContent.trim();
+    parent.appendChild(suffixText);
+  }
+
+  if (simpleValueEl?.textContent?.trim()) {
+    const valueText = simpleValueEl.textContent.trim();
+    const valueCs = window.getComputedStyle(simpleValueEl);
+    const measuredValueY = profileMetricTextBaseline(simpleValueEl, panel);
+    const valueFontSize = parseFloat(valueCs.fontSize) || 16;
+    const valueY = isGridCard && labelInkBottom > 0
+      ? Math.max(measuredValueY, labelInkBottom + Math.max(4, valueFontSize * 0.2))
+      : measuredValueY;
+    const valueTextEl = document.createElementNS(ns, 'text');
+    valueTextEl.setAttribute('x', String(profileMetricTextX(simpleValueEl, panel, padL)));
+    valueTextEl.setAttribute('y', String(valueY));
+    applyComputedTextStyle(valueTextEl, valueCs);
+    valueTextEl.textContent = valueText;
+    parent.appendChild(valueTextEl);
+  }
+
+  if (secondaryEl?.textContent?.trim()) {
+    appendStyledText(parent, ns, {
+      x: profileMetricTextX(secondaryEl, panel, padL),
+      startY: profileMetricTextBaseline(secondaryEl, panel),
+      lines: profileMetricElementLines(secondaryEl, innerW),
+      styleEl: secondaryEl,
+    });
+  }
+
+  if (
+    emptyEl?.textContent?.trim()
+    && !valueMainEl?.textContent?.trim()
+    && !simpleValueEl?.textContent?.trim()
+  ) {
+    appendStyledText(parent, ns, {
+      x: profileMetricTextX(emptyEl, panel, padL),
+      startY: profileMetricTextBaseline(emptyEl, panel),
+      lines: profileMetricElementLines(emptyEl, innerW),
+      styleEl: emptyEl,
+    });
+  }
+};
+
+const buildProfileMetricGridChartSvg = (chartWrapper) => {
   const ns = 'http://www.w3.org/2000/svg';
-  const labelEl = chartWrapper.querySelector('.profile-metric__label');
-  const valueEl = chartWrapper.querySelector('.profile-metric__value');
-  const emptyEl = chartWrapper.querySelector('.profile-metric__empty');
+  const gridEl = chartWrapper.querySelector('.profile-metric-grid');
+  const panels = gridEl ? [...gridEl.querySelectorAll('.profile-metric__panel')] : [];
 
-  const labelText = labelEl?.textContent?.trim() || '';
-  const valueText =
-    valueEl?.textContent?.trim() || emptyEl?.textContent?.trim() || 'Data not available';
-  const isEmpty = !valueEl;
+  if (!gridEl || !panels.length) {
+    return buildProfileMetricChartSvg(chartWrapper);
+  }
 
-  const padX = 20;
-  const padY = 16;
-  const labelFs = 13;
-  const valueFs = isEmpty ? 13 : 28;
-  const labelLineH = 18;
-  const valueLineH = Math.ceil(valueFs * 1.2);
-  const gap = labelText && valueText ? 10 : 0;
-  const innerW = Math.max(120, cardW - padX * 2);
+  gridEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 
-  const labelLines = labelText ? wrapText(labelText, innerW) : [];
-  const valueLines = wrapText(valueText, innerW);
-  const headerH = labelLines.length * labelLineH;
-  const valueH = valueLines.length * valueLineH;
-  const cardH = padY + headerH + gap + valueH + padY;
+  const gridRect = gridEl.getBoundingClientRect();
+  const cardW = Math.ceil(gridRect.width) || gridEl.offsetWidth || chartWrapper.clientWidth;
+  const cardH = Math.ceil(Math.max(gridEl.offsetHeight, gridEl.scrollHeight, gridRect.height));
 
   const svg = document.createElementNS(ns, 'svg');
   svg.setAttribute('width', String(cardW));
   svg.setAttribute('height', String(cardH));
   svg.setAttribute('viewBox', `0 0 ${cardW} ${cardH}`);
+  svg.setAttribute('font-family', CHART_SVG_FONT_FAMILY);
 
-  const bg = document.createElementNS(ns, 'rect');
-  bg.setAttribute('width', String(cardW));
-  bg.setAttribute('height', String(cardH));
-  bg.setAttribute('rx', '12');
-  bg.setAttribute('fill', '#ffffff');
-  bg.setAttribute('stroke', '#e2e8f0');
-  bg.setAttribute('stroke-width', '1');
-  svg.appendChild(bg);
-
-  let y = padY + labelFs;
-  labelLines.forEach((line) => {
-    const t = document.createElementNS(ns, 'text');
-    t.setAttribute('x', String(padX));
-    t.setAttribute('y', String(y));
-    t.setAttribute('font-family', 'Helvetica, Arial, sans-serif');
-    t.setAttribute('font-size', `${labelFs}px`);
-    t.setAttribute('font-weight', '500');
-    t.setAttribute('fill', '#64748b');
-    t.textContent = line;
-    svg.appendChild(t);
-    y += labelLineH;
+  panels.forEach((panel) => {
+    const panelRect = panel.getBoundingClientRect();
+    const offsetX = Math.max(0, panelRect.left - gridRect.left);
+    const offsetY = Math.max(0, panelRect.top - gridRect.top);
+    const g = document.createElementNS(ns, 'g');
+    g.setAttribute('transform', `translate(${offsetX}, ${offsetY})`);
+    appendProfileMetricPanelToGroup(g, ns, panel);
+    svg.appendChild(g);
   });
 
-  if (gap) {
-    y += gap;
-  } else if (!labelLines.length) {
-    y = padY + valueFs;
+  return {
+    svg,
+    width: cardW,
+    height: cardH,
+    exportMethod: 'measured-ui-grid',
+    panelCount: panels.length,
+  };
+};
+
+const buildProfileMetricChartSvg = (chartWrapper) => {
+  const ns = 'http://www.w3.org/2000/svg';
+  const panel = findProfileMetricPanel(chartWrapper);
+  const panelRect = panel?.getBoundingClientRect();
+  const cardW = panel
+    ? Math.ceil(panelRect?.width) || panel.offsetWidth
+    : Math.max(300, chartWrapper.clientWidth || 320);
+  const cardH = panel
+    ? Math.ceil(Math.max(panel.offsetHeight, panel.scrollHeight, panelRect?.height || 0))
+    : 184;
+
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('width', String(cardW));
+  svg.setAttribute('height', String(cardH));
+  svg.setAttribute('viewBox', `0 0 ${cardW} ${cardH}`);
+  svg.setAttribute('font-family', CHART_SVG_FONT_FAMILY);
+
+  if (!panel) {
+    return { svg, width: cardW, height: cardH, exportMethod: 'missing-panel' };
   }
 
-  const valueWeight = isEmpty ? '400' : '500';
-  const valueColor = isEmpty ? '#64748b' : '#1e293b';
-  valueLines.forEach((line) => {
-    const t = document.createElementNS(ns, 'text');
-    t.setAttribute('x', String(padX));
-    t.setAttribute('y', String(y));
-    t.setAttribute('font-family', 'Helvetica, Arial, sans-serif');
-    t.setAttribute('font-size', `${valueFs}px`);
-    t.setAttribute('font-weight', valueWeight);
-    t.setAttribute('fill', valueColor);
-    t.textContent = line;
-    svg.appendChild(t);
-    y += valueLineH;
-  });
+  panel.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  const g = document.createElementNS(ns, 'g');
+  appendProfileMetricPanelToGroup(g, ns, panel);
+  svg.appendChild(g);
 
-  return { svg, width: cardW, height: cardH };
+  return { svg, width: cardW, height: cardH, exportMethod: 'measured-ui' };
 };
 
 export async function exportChartImageBlob(chartWrapper, { chartTitle = 'Chart Title', hideTitle = false } = {}) {
@@ -167,26 +411,51 @@ export async function exportChartImageBlob(chartWrapper, { chartTitle = 'Chart T
     const legend = chartWrapper.querySelector('.legend');
     const metadata = chartWrapper.querySelector('.metadata');
     const profileMetricChart = chartWrapper.querySelector('.ProfileMetricChart');
+    const culturalParcelsMetricChart = chartWrapper.querySelector('.CulturalEntertainmentParcelsMetricChart');
+    const profileMetricGridChart = chartWrapper.querySelector('.ProfileMetricGridChart');
+    const profileMetricExportRoot = profileMetricChart || culturalParcelsMetricChart;
     const gaugeChart = chartWrapper.querySelector('.GaugeChart');
+
+    // #region agent log
+    {
+      const gridEl = chartWrapper.querySelector('.profile-metric-grid');
+      const gridPanels = chartWrapper.querySelectorAll('.profile-metric__panel');
+      const chartSvg = chartWrapper.querySelector('.chart svg');
+      const anySvg = chartWrapper.querySelector('svg');
+      fetch('http://127.0.0.1:7409/ingest/58c56e26-075b-4fb7-bb80-86f235efee2a',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'352587'},body:JSON.stringify({sessionId:'352587',location:'exportChartImage.js:export-entry',message:'exportChartImageBlob entry',data:{hasProfileMetricChart:!!profileMetricChart,hasCulturalParcelsMetricChart:!!culturalParcelsMetricChart,hasProfileMetricGridChart:!!profileMetricGridChart,gridPanelCount:gridPanels.length,gridTemplateColumns:gridEl?.style?.gridTemplateColumns||null,wrapperClientWidth:chartWrapper.clientWidth,chartSvgFound:!!chartSvg,firstSvgParentClass:anySvg?.parentElement?.className?.slice?.(0,80)||null,chartTitle},timestamp:Date.now(),hypothesisId:'A'})}).catch(()=>{});
+    }
+    // #endregion
 
     let clonedSvg;
     let svgWidth;
     let svgHeight;
     let chartType;
 
-    if (profileMetricChart) {
-      const cardW = Math.max(300, chartWrapper.clientWidth || 320);
-      const built = buildProfileMetricChartSvg(chartWrapper, cardW);
+    if (profileMetricGridChart || profileMetricExportRoot) {
+      if (document.fonts?.ready) {
+        await document.fonts.ready;
+      }
+      const built = profileMetricGridChart
+        ? buildProfileMetricGridChartSvg(chartWrapper)
+        : buildProfileMetricChartSvg(chartWrapper);
       clonedSvg = built.svg;
       svgWidth = built.width;
       svgHeight = built.height;
-      chartType = 'profile-metric';
+      chartType = profileMetricGridChart ? 'profile-metric-grid' : 'profile-metric';
+      // #region agent log
+      const panel = findProfileMetricPanel(chartWrapper);
+      const gridPanels = chartWrapper.querySelectorAll('.profile-metric-grid .profile-metric__panel');
+      fetch('http://127.0.0.1:7409/ingest/58c56e26-075b-4fb7-bb80-86f235efee2a',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'352587'},body:JSON.stringify({sessionId:'352587',location:'exportChartImage.js:branch-profile-metric',message:'took profile-metric export branch',data:{svgWidth,svgHeight,exportMethod:built.exportMethod,chartType,panelCount:built.panelCount ?? gridPanels.length,culturalParcels:!!culturalParcelsMetricChart,gridChart:!!profileMetricGridChart},timestamp:Date.now(),hypothesisId:'E'})}).catch(()=>{});
+      // #endregion
     } else {
       // Get the SVG element: prefer the main chart SVG, not small icon SVGs
       let svg = chartWrapper.querySelector('.chart svg');
       if (!svg) {
         svg = chartWrapper.querySelector('svg');
       }
+      // #region agent log
+      fetch('http://127.0.0.1:7409/ingest/58c56e26-075b-4fb7-bb80-86f235efee2a',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'352587'},body:JSON.stringify({sessionId:'352587',location:'exportChartImage.js:svg-select',message:'selected svg for clone',data:{hasProfileMetricGridChart:!!profileMetricGridChart,usedChartSvgSelector:!!chartWrapper.querySelector('.chart svg'),svgWidthAttr:svg?.getAttribute?.('width'),svgHeightAttr:svg?.getAttribute?.('height'),svgClass:svg?.getAttribute?.('class'),parentTag:svg?.parentElement?.tagName},timestamp:Date.now(),hypothesisId:'A'})}).catch(()=>{});
+      // #endregion
       if (!svg) {
         throw new Error('SVG not found');
       }
@@ -282,6 +551,9 @@ export async function exportChartImageBlob(chartWrapper, { chartTitle = 'Chart T
           clonedSvg.setAttribute('viewBox', `0 0 ${svgWidth} ${svgHeight}`);
         }
       }
+      // #region agent log
+      fetch('http://127.0.0.1:7409/ingest/58c56e26-075b-4fb7-bb80-86f235efee2a',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'352587'},body:JSON.stringify({sessionId:'352587',location:'exportChartImage.js:branch-svg-clone',message:'svg clone branch dimensions',data:{chartType,svgWidth,svgHeight,horizontalStackedBar:!!(chartType==='stacked-bar'&&chartWrapper.querySelector('.StackedBarChart--horizontal'))},timestamp:Date.now(),hypothesisId:'C'})}).catch(()=>{});
+      // #endregion
     }
 
     const isSpeedTestMetrics =
@@ -417,7 +689,11 @@ export async function exportChartImageBlob(chartWrapper, { chartTitle = 'Chart T
       ? Math.max(gaugeChart ? 55 : 40, 30 + titleHeight + 10)
       : (gaugeChart ? 40 : 30);
     const topPadding = chartTop - 40;
-    const chartFooterGap = chartType === 'profile-metric' ? 16 : hideTitle ? 0 : 10;
+    const chartFooterGap = chartType === 'profile-metric' || chartType === 'profile-metric-grid'
+      ? 16
+      : hideTitle
+        ? 0
+        : 10;
 
     // Create a new SVG that will contain everything
     const combinedSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
