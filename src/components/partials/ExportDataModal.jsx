@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import PropTypes from "prop-types";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faXmark } from "@fortawesome/free-solid-svg-icons";
@@ -135,7 +135,9 @@ const fallbackExportFilename = (table, format, geojsonYearCount = 0) => {
 };
 
 const getDownloadFormatOptions = (database, table, geographyType = null) => {
-  const tableIsGeospatial = database === "towndata" || database === "gisdata";
+  // Massbuilds is spatial point data but doesn't live in our typical geodatabases
+  const isMassbuildsDevelopments = database === 'massbuilds' && table === 'developments';
+  const tableIsGeospatial = database === "towndata" || database === "gisdata" || isMassbuildsDevelopments;
   const allowTabularGeojson = supportsTabularGeojsonExport(table, geographyType);
   return Object.entries(formats).filter(([format, config]) => {
     if (format === "geojson" && allowTabularGeojson) return true;

@@ -279,7 +279,6 @@ class DataViewerClass extends React.Component {
       return;
     }
 
-
     // construct the query for the data in the table and handle some special cases.
     let limit = 15000;
     // these tables are large and need a much higher limit

@@ -542,8 +542,6 @@ function DatasetMapPreview({
     mapVariable && mappableColumns.some((col) => col.name === mapVariable)
       ? mapVariable
       : mappableColumns[0]?.name || null;
-  console.log("mapVariable", mapVariable);
-  console.log("activeVariable", activeVariable);
   const activeVariableLabel =
     getColumnHeaderLabel(columnKeys, activeVariable) ||
     mappableColumns.find((col) => col.name === activeVariable)?.label ||
