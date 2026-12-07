@@ -271,24 +271,6 @@
   isolation: isolate;
 }
 
-.mhc-inventory-muni-tables {
-  width: 100%;
-  min-width: 0;
-
-  .profile-accordion__panel {
-    padding-top: 0.65rem;
-  }
-
-  .profile-muni-summary-table {
-    border: none;
-
-    th[scope="row"] {
-      font-weight: 500;
-      width: 62%;
-    }
-  }
-}
-
 .profile-data-table {
   width: 100%;
   min-width: 0;
@@ -454,7 +436,7 @@
     width: 9%;
   }
 
-  &__col--designatio {
+  &__col--n_points {
     width: 10%;
   }
 

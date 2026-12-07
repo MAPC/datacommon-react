@@ -358,8 +358,7 @@ const fetchMhcInventoryAreasMuniForMunicipality = async (municipality, dispatchU
     return;
   }
 
-  const rows = payload.rows || [];
-  dispatchUpdate(rows);
+  dispatchUpdate(payload.rows || []);
 };
 
 /** Cache key (GIS table is still `mhc_inventory_muni`; bumped so profiles refetch full summary columns). */
@@ -370,21 +369,67 @@ const mhcInventoryMuniTable = {
   specialFetch: fetchMhcInventoryMuniForMunicipality,
 };
 
-const mhcInventoryMuniSummaryViewColumns = [
-  ...mhcInventoryMuniSummaryColumns.filter((column) => !["muni_id", "release_date"].includes(column)),
+const mhcInventoryStatusMetrics = [
+  {
+    key: "inventoried",
+    label: "Inventoried",
+    description: "Inventoried property with no listing, landmark, district, or restriction",
+  },
+  {
+    key: "recognized",
+    label: "Recognized",
+    description: "National register of historic places",
+  },
+  {
+    key: "protected",
+    label: "Protected",
+    description: "Local historic district or preservation restriction",
+  },
+  {
+    key: "recognized_protected",
+    label: "Recognized and Protected",
+    description: "A property that is both recognized and protected",
+  },
 ];
 
-const mhcInventoryMuniSummaryRowForView = (row) => {
+
+function formatInventoryCount(value) {
+  return new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(value);
+}
+
+function inventoryStatusBreakdown(counts, descriptions) {
+  if (!counts) return [];
+  return mhcInventoryStatusMetrics.map((metric) => ({
+    label: metric.label,
+    description: descriptions?.[metric.key] || metric.description,
+    value: formatInventoryCount(counts[metric.key] || 0),
+  }));
+}
+
+function rowNumber(row, column) {
   if (!row) return null;
-  const out = {};
-  mhcInventoryMuniSummaryViewColumns.forEach((column) => {
-    const key = Object.keys(row).find((k) => k.toLowerCase() === column.toLowerCase());
-    if (key == null) return;
-    const value = row[key];
-    out[column] = value == null || value === "" || value === " " ? null : value;
-  });
-  return out;
-};
+  const key = Object.keys(row).find((candidate) => candidate.toLowerCase() === column.toLowerCase());
+  if (key == null || row[key] == null || row[key] === "") return null;
+  const value = Number(row[key]);
+  return Number.isFinite(value) ? value : null;
+}
+
+function pointInventoryStatusCounts(row) {
+  const inventoried = rowNumber(row, "legend_inventoried");
+  const nrhp = rowNumber(row, "legend_nrhp");
+  const nrhpLhd = rowNumber(row, "legend_nrhp_lhd");
+  const lhd = rowNumber(row, "legend_lhd");
+  const pr = rowNumber(row, "legend_pr");
+  const maHl = rowNumber(row, "legend_ma_hl");
+  if ([inventoried, nrhp, nrhpLhd, lhd, pr, maHl].every((value) => value == null)) return null;
+  const count = (value) => value ?? 0;
+  return {
+    inventoried: count(inventoried),
+    recognized: count(nrhp),
+    protected: count(lhd) + count(pr) + count(maHl),
+    recognized_protected: count(nrhpLhd) // both recognized and protected
+  };
+}
 
 const mhcInventoryAreasMuniTable = {
   columns: ["municipal", "total_acres", "release_date"],
@@ -457,54 +502,155 @@ const mhcInventoryAreaListTableKey = "mapc.mhc_inventory_poly_list";
 const mhcInventoryAreaListDisplayColumns = [
   "historic_n",
   "type",
-  "designatio",
   "use_type",
   "significan",
   "address",
   "constructi",
   "d_date",
   "legend",
+  "n_points",
+];
+
+const mhcInventoryAreaPolyColumns = [
+  "historic_n",
+  "d_date",
+  "address",
+  "constructi",
+  "use_type",
+  "significan",
+  "legend",
+  "type",
+  "town_name",
 ];
 
 const mhcInventoryAreaListColumnLabels = {
   historic_n: "Historic name",
   type: "Resource Type",
-  designatio: "Designation",
   use_type: "Use Type",
   significan: "Significance",
   address: "Address",
   constructi: "Construction",
   d_date: "Date of the corresponding designation",
   legend: "Legend",
+  n_points: "Number of historic inventory points",
 };
 
-const fetchMhcInventoryAreaListForMunicipality = async (municipality, dispatchUpdate) => {
-  const token = import.meta.env.VITE_MAPC_API_TOKEN;
-  const schema = "mapc";
-  const table = "mhc_inventory_poly";
-  const api = `${locations.BROWSER_API}?token=${token}&database=gisdata&schema=${schema}&table=${table}`;
-  const url = `${api}&columns=${mhcInventoryAreaListDisplayColumns.join(",")}&filters=town_name~${municipality}`;
+const mhcInventoryPointExportColumns = [
+  "objectid",
+  "mhcn",
+  "demolished",
+  "type",
+  "designatio",
+  "d_date",
+  "legend",
+  "historic_n",
+  "common_nam",
+  "address",
+  "town_name",
+  "constructi",
+  "architectu",
+  "maker",
+  "use_type",
+  "significan",
+  "geoid20",
+  "muni_id",
+  "edge_dist_m",
+  "release_date",
+];
 
+async function fetchAllMhcInventoryPointsForMunicipality(municipality) {
+  const token = import.meta.env.VITE_MAPC_API_TOKEN;
+  const api = `${locations.BROWSER_API}?token=${token}&database=gisdata&schema=mapc&table=mhc_inventory_pt`;
+  const url = `${api}&columns=${mhcInventoryPointExportColumns.join(",")}&filters=town_name~${municipality}`;
   const response = await fetch(url);
   const responseBody = await response.text();
   if (!response.ok) {
     throw new Error(`HTTP error! status: ${response.status}`);
   }
-  if (responseBody.toLowerCase().includes("not authorized")) {
+  if (responseBody.toLowerCase().includes("not authorized")) return [];
+  const payload = responseBody ? JSON.parse(responseBody) : {};
+  return payload.rows || [];
+}
+
+const gisRowField = (row, name) => {
+  if (!row || !name) return undefined;
+  const key = Object.keys(row).find((k) => k.toLowerCase() === name);
+  return key != null ? row[key] : undefined;
+};
+
+const mhcInventoryAreaJoinKey = (row) => {
+  const historicName = gisRowField(row, "historic_n");
+  const legend = gisRowField(row, "legend");
+  const townName = gisRowField(row, "town_name");
+  if (historicName == null || historicName === "" || legend == null || legend === "" || townName == null || townName === "") {
+    return null;
+  }
+  return `${String(historicName)}|${String(legend)}|${String(townName)}`;
+};
+
+const fetchGisdataTableRows = async (table, columns, municipality) => {
+  const token = import.meta.env.VITE_MAPC_API_TOKEN;
+  const api = `${locations.BROWSER_API}?token=${token}&database=gisdata&schema=mapc&table=${table}`;
+  const url = `${api}&columns=${columns.join(",")}&filters=town_name~${municipality}`;
+  const response = await fetch(url);
+  const responseBody = await response.text();
+  const unauthorized = response.status === 403 || responseBody.toLowerCase().includes("not authorized");
+  if (unauthorized) return { authorized: false, rows: [] };
+  if (!response.ok) {
+    throw new Error(`HTTP error! status: ${response.status}`);
+  }
+  const payload = responseBody ? JSON.parse(responseBody) : {};
+  return { authorized: true, rows: payload.rows || [] };
+};
+
+const countInventoryPointsBySite = (rows) => {
+  const counts = new Map();
+  rows.forEach((row) => {
+    const key = mhcInventoryAreaJoinKey(row);
+    if (!key) return;
+    counts.set(key, (counts.get(key) || 0) + 1);
+  });
+  return counts;
+};
+
+const fetchMhcInventoryAreaListForMunicipality = async (municipality, dispatchUpdate) => {
+  const areasResult = await fetchGisdataTableRows(
+    "mhc_inventory_poly",
+    mhcInventoryAreaPolyColumns,
+    municipality,
+  );
+  if (!areasResult.authorized) {
     dispatchUpdate([]);
     return;
   }
 
-  let payload = {};
-  try {
-    payload = responseBody ? JSON.parse(responseBody) : {};
-  } catch (error) {
-    console.error("Error parsing mhc_inventory_poly list response:", error);
-    dispatchUpdate([]);
-    return;
+  const inventoryPoints = await fetchGisdataTableRows(
+    "mhc_inventory_pt",
+    ["historic_n", "legend", "town_name"],
+    municipality,
+  );
+  if (!inventoryPoints.authorized) {
+    throw new Error("Not authorized to count historic inventory points");
   }
+  const counts = countInventoryPointsBySite(inventoryPoints.rows);
+  const nPointsForSite = (key) => (key && counts.has(key) ? counts.get(key) : null);
 
-  dispatchUpdate(payload.rows || []);
+  const joined = areasResult.rows.map((area) => {
+    const key = mhcInventoryAreaJoinKey(area);
+    return {
+      historic_n: gisRowField(area, "historic_n"),
+      type: gisRowField(area, "type"),
+      use_type: gisRowField(area, "use_type"),
+      significan: gisRowField(area, "significan"),
+      address: gisRowField(area, "address"),
+      constructi: gisRowField(area, "constructi"),
+      d_date: gisRowField(area, "d_date"),
+      legend: gisRowField(area, "legend"),
+      n_points: nPointsForSite(key),
+    };
+  });
+
+  dispatchUpdate(joined);
 };
 
 const mhcInventoryAreaListTable = {
@@ -3372,16 +3518,27 @@ export default {
       },
       source: "MassGIS",
       timeframe: mhcInventoryTimeframe,
+      filterViewData: (rows) => (rows || []).map((row) => {
+        const counts = pointInventoryStatusCounts(row);
+        if (!counts) return row;
+        return {
+          ...row,
+          inventoried: counts.inventoried,
+          recognized: counts.recognized,
+          protected: counts.protected,
+          recognized_protected: counts.recognized_protected,
+        };
+      }),
       transformer: (tables) => {
         const row = tables[mhcInventoryMuniTableKey]?.[0];
         const rawValue = row?.total;
         if (rawValue == null || rawValue === "") return [{ displayValue: "" }];
         const value = Number(rawValue);
         if (!Number.isFinite(value)) return [{ displayValue: "" }];
+        const counts = pointInventoryStatusCounts(row);
         return [{
-          displayValue: new Intl.NumberFormat("en-US", {
-            maximumFractionDigits: 0,
-          }).format(value),
+          displayValue: formatInventoryCount(value),
+          breakdown: inventoryStatusBreakdown(counts)
         }];
       },
     },
@@ -3390,12 +3547,12 @@ export default {
       title: (municipality) => `Total Acres of Historic Inventory Areas in ${municipality}`,
       hideOuterTitle: true,
       tables: {
-        "mapc.mhc_area_muni": mhcInventoryAreasMuniTable,
+        "mapc.mhc_area_muni_v2": mhcInventoryAreasMuniTable,
       },
       source: "MassGIS",
       timeframe: mhcInventoryTimeframe,
       transformer: (tables) => {
-        const row = tables["mapc.mhc_area_muni"]?.[0];
+        const row = tables["mapc.mhc_area_muni_v2"]?.[0];
         const rawValue = row?.total_acres;
         let displayValue = "";
         if (rawValue != null && rawValue !== "") {
@@ -3469,21 +3626,6 @@ export default {
         }));
       },
     },
-    mhc_inventory_muni_summary: {
-      type: "profile-accordion-table",
-      title: (municipality) => `Historic inventory summary for ${municipality}`,
-      metadataTableKey: "mapc.mhc_inventory_muni",
-      tables: {
-        [mhcInventoryMuniTableKey]: mhcInventoryMuniTable,
-      },
-      source: "MassGIS",
-      timeframe: mhcInventoryTimeframe,
-      methodology:
-        "Municipality-level totals from a summary table aggregated by MAPC based on Massachusetts Historical Commission inventory data, including counts by resource type and map legend category.",
-      filterViewData: (rows) =>
-        (rows || []).map(mhcInventoryMuniSummaryRowForView).filter(Boolean),
-      transformer: (tables) => tables[mhcInventoryMuniTableKey] || [],
-    },
     mhc_inventory_areas_table: {
       type: "profile-data-table",
       title: (municipality) => `Historic inventory areas in ${municipality}`,
@@ -3494,6 +3636,11 @@ export default {
       displayColumns: mhcInventoryAreaListDisplayColumns,
       columnLabels: mhcInventoryAreaListColumnLabels,
       pageSize: 100,
+      hideViewDataButton: true,
+      hideImageDownload: true,
+      hideCopyImage: true,
+      downloadCsvRows: fetchAllMhcInventoryPointsForMunicipality,
+      csvFilename: "historic-inventory-points",
       defaultSortColumn: "historic_n",
       rowNounSingular: "area",
       rowNounPlural: "areas",
@@ -3505,7 +3652,7 @@ export default {
       source: "MassGIS",
       timeframe: mhcInventoryTimeframe,
       methodology:
-        "Area-level Massachusetts Historical Commission inventory records for the selected municipality.",
+        "Area-level Massachusetts Historical Commission inventory records for the selected municipality. Number of points is the count of inventory points in that historic site, matched on historic name, legend, and municipality.",
       filterViewData: (rows, chart) =>
         (rows || []).map((row) => {
           const out = {};

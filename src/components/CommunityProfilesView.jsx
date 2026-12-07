@@ -23,7 +23,6 @@ import GaugeChart from "../containers/visualizations/GaugeChart";
 import MultiGaugeChart from "../containers/visualizations/MultiGaugeChart";
 import ProfileMetricChart from "../containers/visualizations/ProfileMetricChart";
 import ProfileDataTable from "../containers/visualizations/ProfileDataTable";
-import MhcInventoryMuniSummaryTables from "../containers/visualizations/MhcInventoryMuniSummaryTables";
 import ProfileAccordionSection from "./visualizations/ProfileAccordionSection";
 import CulturalEntertainmentParcelsMetricChart from "../containers/visualizations/CulturalEntertainmentParcelsMetricChart";
 import ProfileMetricGridChart from "../containers/visualizations/ProfileMetricGridChart";
@@ -999,22 +998,6 @@ const CommunityProfilesView = ({ name, municipalFeature, muniSlug }) => {
                   <PieChart chart={charts["arts-culture"].mhc_inventory_point_type_pie} muni={muni} />
                 </ChartDetails>
               </div>
-              {activeTab === "arts-culture" ? (
-                <div className="tab__row tab__row--full-width-map">
-                  <ChartDetails
-                    chart={charts["arts-culture"].mhc_inventory_muni_summary}
-                    muni={muni}
-                    displayName={name}
-                    onViewData={handleShowModal}
-                    wrapperClassName="chart-wrapper--full-width"
-                  >
-                    <MhcInventoryMuniSummaryTables
-                      chart={charts["arts-culture"].mhc_inventory_muni_summary}
-                      muni={muni}
-                    />
-                  </ChartDetails>
-                </div>
-              ) : null}
               {activeTab === "arts-culture" ? (
                 <div className="tab__row tab__row--full-width-map tab__row--inventory-areas-table">
                   <ChartDetails

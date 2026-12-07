@@ -495,6 +495,7 @@ const ChartDetails = ({
       ].filter(Boolean).join(" ")}
       $treemap={chart.type === "tree-map"}
     >
+      {chart.hideViewDataButton ? null : (
       <ViewButton
         onClick={handleViewData}
         title={`View ${(isSubregion || isRPAregion) ? 'aggregated ' : ''}chart data in table format`}
@@ -512,6 +513,7 @@ const ChartDetails = ({
           <path d="M0 2a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2zm15 2h-4v3h4zm0 4h-4v3h4zm0 4h-4v3h3a1 1 0 0 0 1-1zm-5 3v-3H6v3zm-5 0v-3H1v2a1 1 0 0 0 1 1zm-4-4h4V8H1zm0-4h4V4H1zm5-3v3h4V4zm4 4H6v3h4z" />
         </svg>
       </ViewButton>
+      )}
       {communityMetrics && (
         <ViewButton
           type="button"
@@ -542,6 +544,7 @@ const ChartDetails = ({
         isRPAregion={isRPAregion}
         displayName={displayName}
       />
+      {chart.hideImageDownload ? null : (
       <DownloadChartImageButton
         chartRef={chartWrapperRef}
         chartTitle={resolvedTitle || 'Chart'}
@@ -551,11 +554,14 @@ const ChartDetails = ({
         displayName={displayName}
         hideTitle={hideOuterTitle}
       />
+      )}
+      {chart.hideCopyImage ? null : (
       <CopyChartImageButton
         chartRef={chartWrapperRef}
         chartTitle={resolvedTitle || 'Chart'}
         hideTitle={hideOuterTitle}
       />
+      )}
     </ButtonGroup>
   ) : null;
 
@@ -721,6 +727,11 @@ ChartDetails.propTypes = {
     filterViewData: PropTypes.func,
     metadataTableKey: PropTypes.string,
     methodology: PropTypes.string,
+    hideViewDataButton: PropTypes.bool,
+    hideImageDownload: PropTypes.bool,
+    hideCopyImage: PropTypes.bool,
+    downloadCsvRows: PropTypes.func,
+    csvFilename: PropTypes.string,
   }).isRequired,
   muni: PropTypes.string.isRequired,
   onViewData: PropTypes.func.isRequired,

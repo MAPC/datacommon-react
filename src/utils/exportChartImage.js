@@ -309,6 +309,46 @@ const appendProfileMetricPanelToGroup = (parent, ns, panel) => {
     parent.appendChild(valueTextEl);
   }
 
+  panel.querySelectorAll('.profile-metric__breakdown-item').forEach((item) => {
+    const labelTextEl = item.querySelector('.profile-metric__breakdown-label-text');
+    const descriptionEl = item.querySelector('.profile-metric__breakdown-description');
+    const valueEl = item.querySelector('.profile-metric__breakdown-value');
+    if (labelTextEl?.textContent?.trim()) {
+      appendStyledText(parent, ns, {
+        x: profileMetricTextX(labelTextEl, panel, padL),
+        startY: profileMetricTextBaseline(labelTextEl, panel),
+        lines: profileMetricElementLines(labelTextEl, labelTextEl.clientWidth || innerW),
+        styleEl: labelTextEl,
+      });
+    }
+    if (descriptionEl?.textContent?.trim()) {
+      appendStyledText(parent, ns, {
+        x: profileMetricTextX(descriptionEl, panel, padL),
+        startY: profileMetricTextBaseline(descriptionEl, panel),
+        lines: profileMetricElementLines(descriptionEl, descriptionEl.clientWidth || innerW),
+        styleEl: descriptionEl,
+      });
+    }
+    if (valueEl?.textContent?.trim()) {
+      const breakdownValue = document.createElementNS(ns, 'text');
+      breakdownValue.setAttribute('x', String(profileMetricTextX(valueEl, panel, padL)));
+      breakdownValue.setAttribute('y', String(profileMetricTextBaseline(valueEl, panel)));
+      applyComputedTextStyle(breakdownValue, window.getComputedStyle(valueEl));
+      breakdownValue.textContent = valueEl.textContent.trim();
+      parent.appendChild(breakdownValue);
+    }
+  });
+
+  const breakdownNoteEl = panel.querySelector('.profile-metric__breakdown-note');
+  if (breakdownNoteEl?.textContent?.trim()) {
+    appendStyledText(parent, ns, {
+      x: profileMetricTextX(breakdownNoteEl, panel, padL),
+      startY: profileMetricTextBaseline(breakdownNoteEl, panel),
+      lines: profileMetricElementLines(breakdownNoteEl, breakdownNoteEl.clientWidth || innerW),
+      styleEl: breakdownNoteEl,
+    });
+  }
+
   if (secondaryEl?.textContent?.trim()) {
     appendStyledText(parent, ns, {
       x: profileMetricTextX(secondaryEl, panel, padL),
