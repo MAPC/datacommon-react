@@ -282,11 +282,29 @@ const fetchGisdataTableColumnNames = async (schema, table) => {
   }
 };
 
+const mhcInventoryMuniSummaryColumns = [
+  "muni_id",
+  "municipal",
+  "total",
+  "not_demolished",
+  "type_building",
+  "type_structure",
+  "type_object",
+  "type_burial_ground",
+  "legend_inventoried",
+  "legend_nrhp",
+  "legend_nrhp_lhd",
+  "legend_lhd",
+  "legend_pr",
+  "legend_ma_hl",
+  "release_date",
+];
+
 const fetchMhcInventoryMuniForMunicipality = async (municipality, dispatchUpdate) => {
   const token = import.meta.env.VITE_MAPC_API_TOKEN;
   const schema = "mapc";
   const table = "mhc_inventory_muni";
-  const columnList = (await fetchGisdataTableColumnNames(schema, table)) || ["municipal", "total", "release_date"];
+  const columnList = (await fetchGisdataTableColumnNames(schema, table)) || mhcInventoryMuniSummaryColumns;
   const api = `${locations.BROWSER_API}?token=${token}&database=gisdata&schema=${schema}&table=${table}`;
   const url = `${api}&columns=${columnList.join(",")}&filters=municipal~${municipality}&orderByColumn=release_date&orderByDirection=DESC&limit=1`;
 
@@ -344,9 +362,28 @@ const fetchMhcInventoryAreasMuniForMunicipality = async (municipality, dispatchU
   dispatchUpdate(rows);
 };
 
+/** Cache key (GIS table is still `mhc_inventory_muni`; bumped so profiles refetch full summary columns). */
+const mhcInventoryMuniTableKey = "mapc.mhc_inventory_muni_v2";
+
 const mhcInventoryMuniTable = {
-  columns: ["municipal", "total", "release_date"],
+  columns: mhcInventoryMuniSummaryColumns,
   specialFetch: fetchMhcInventoryMuniForMunicipality,
+};
+
+const mhcInventoryMuniSummaryViewColumns = [
+  ...mhcInventoryMuniSummaryColumns.filter((column) => !["muni_id", "release_date"].includes(column)),
+];
+
+const mhcInventoryMuniSummaryRowForView = (row) => {
+  if (!row) return null;
+  const out = {};
+  mhcInventoryMuniSummaryViewColumns.forEach((column) => {
+    const key = Object.keys(row).find((k) => k.toLowerCase() === column.toLowerCase());
+    if (key == null) return;
+    const value = row[key];
+    out[column] = value == null || value === "" || value === " " ? null : value;
+  });
+  return out;
 };
 
 const mhcInventoryAreasMuniTable = {
@@ -413,6 +450,66 @@ const fetchMhcInventoryPointCountsForMunicipality = async (municipality, dispatc
 const mhcInventoryPointCountsTable = {
   columns: mhcInventoryPointCountColumns,
   specialFetch: fetchMhcInventoryPointCountsForMunicipality,
+};
+
+const mhcInventoryAreaListTableKey = "mapc.mhc_inventory_poly_list";
+
+const mhcInventoryAreaListDisplayColumns = [
+  "historic_n",
+  "type",
+  "designatio",
+  "use_type",
+  "significan",
+  "address",
+  "constructi",
+  "d_date",
+  "legend",
+];
+
+const mhcInventoryAreaListColumnLabels = {
+  historic_n: "Historic name",
+  type: "Resource Type",
+  designatio: "Designation",
+  use_type: "Use Type",
+  significan: "Significance",
+  address: "Address",
+  constructi: "Construction",
+  d_date: "Date of the corresponding designation",
+  legend: "Legend",
+};
+
+const fetchMhcInventoryAreaListForMunicipality = async (municipality, dispatchUpdate) => {
+  const token = import.meta.env.VITE_MAPC_API_TOKEN;
+  const schema = "mapc";
+  const table = "mhc_inventory_poly";
+  const api = `${locations.BROWSER_API}?token=${token}&database=gisdata&schema=${schema}&table=${table}`;
+  const url = `${api}&columns=${mhcInventoryAreaListDisplayColumns.join(",")}&filters=town_name~${municipality}`;
+
+  const response = await fetch(url);
+  const responseBody = await response.text();
+  if (!response.ok) {
+    throw new Error(`HTTP error! status: ${response.status}`);
+  }
+  if (responseBody.toLowerCase().includes("not authorized")) {
+    dispatchUpdate([]);
+    return;
+  }
+
+  let payload = {};
+  try {
+    payload = responseBody ? JSON.parse(responseBody) : {};
+  } catch (error) {
+    console.error("Error parsing mhc_inventory_poly list response:", error);
+    dispatchUpdate([]);
+    return;
+  }
+
+  dispatchUpdate(payload.rows || []);
+};
+
+const mhcInventoryAreaListTable = {
+  columns: mhcInventoryAreaListDisplayColumns,
+  specialFetch: fetchMhcInventoryAreaListForMunicipality,
 };
 
 const culturalEntertainmentParcelsStatsTableKey = "external.mapc_parcels_cultural_entertainment";
@@ -3271,12 +3368,12 @@ export default {
       title: (municipality) => `Total count of historic inventory points in ${municipality}`,
       hideOuterTitle: true,
       tables: {
-        "mapc.mhc_inventory_muni": mhcInventoryMuniTable,
+        [mhcInventoryMuniTableKey]: mhcInventoryMuniTable,
       },
       source: "MassGIS",
       timeframe: mhcInventoryTimeframe,
       transformer: (tables) => {
-        const row = tables["mapc.mhc_inventory_muni"]?.[0];
+        const row = tables[mhcInventoryMuniTableKey]?.[0];
         const rawValue = row?.total;
         if (rawValue == null || rawValue === "") return [{ displayValue: "" }];
         const value = Number(rawValue);
@@ -3371,6 +3468,55 @@ export default {
           y: count,
         }));
       },
+    },
+    mhc_inventory_muni_summary: {
+      type: "profile-accordion-table",
+      title: (municipality) => `Historic inventory summary for ${municipality}`,
+      metadataTableKey: "mapc.mhc_inventory_muni",
+      tables: {
+        [mhcInventoryMuniTableKey]: mhcInventoryMuniTable,
+      },
+      source: "MassGIS",
+      timeframe: mhcInventoryTimeframe,
+      methodology:
+        "Municipality-level totals from a summary table aggregated by MAPC based on Massachusetts Historical Commission inventory data, including counts by resource type and map legend category.",
+      filterViewData: (rows) =>
+        (rows || []).map(mhcInventoryMuniSummaryRowForView).filter(Boolean),
+      transformer: (tables) => tables[mhcInventoryMuniTableKey] || [],
+    },
+    mhc_inventory_areas_table: {
+      type: "profile-data-table",
+      title: (municipality) => `Historic inventory areas in ${municipality}`,
+      hideOuterTitle: true,
+      metadataTableKey: "mapc.mhc_inventory_poly",
+      accordionTitle: "Inventory areas table",
+      accordionDefaultOpen: false,
+      displayColumns: mhcInventoryAreaListDisplayColumns,
+      columnLabels: mhcInventoryAreaListColumnLabels,
+      pageSize: 100,
+      defaultSortColumn: "historic_n",
+      rowNounSingular: "area",
+      rowNounPlural: "areas",
+      loadingStatus: "Loading inventory areas…",
+      emptyStatus: "No historic inventory areas for this municipality.",
+      tables: {
+        [mhcInventoryAreaListTableKey]: mhcInventoryAreaListTable,
+      },
+      source: "MassGIS",
+      timeframe: mhcInventoryTimeframe,
+      methodology:
+        "Area-level Massachusetts Historical Commission inventory records for the selected municipality.",
+      filterViewData: (rows, chart) =>
+        (rows || []).map((row) => {
+          const out = {};
+          (chart.displayColumns || []).forEach((column) => {
+            const key = Object.keys(row).find((k) => k.toLowerCase() === column.toLowerCase());
+            const value = key != null ? row[key] : undefined;
+            out[column] = value == null || value === "" || value === " " ? null : value;
+          });
+          return out;
+        }),
+      transformer: (tables) => tables[mhcInventoryAreaListTableKey] || [],
     },
   },
   "municipal-finance": {

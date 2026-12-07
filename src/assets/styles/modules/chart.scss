@@ -201,6 +201,288 @@
   }
 }
 
+.profile-accordion {
+  width: 100%;
+  min-width: 0;
+  position: relative;
+  z-index: 2;
+  border: 1px solid rgba(85, 85, 85, 0.2);
+  border-radius: 4px;
+  background: #fff;
+
+  & + & {
+    margin-top: 0.65rem;
+  }
+
+  &__summary {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.65rem 0.85rem;
+    list-style: none;
+    background: #f8f9fa;
+    cursor: pointer;
+    font-family: "skolar-sans-latin", Helvetica, sans-serif;
+    font-size: 14px;
+    font-weight: 600;
+    color: #1f4e46;
+    user-select: none;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+
+    &::marker {
+      content: "";
+    }
+
+    &:hover {
+      background: rgba(68, 173, 137, 0.08);
+    }
+
+    &:focus-visible {
+      outline: 2px solid #44ad89;
+      outline-offset: 2px;
+    }
+  }
+
+  &__chevron {
+    flex-shrink: 0;
+    font-size: 11px;
+    transition: transform 0.15s ease;
+    pointer-events: none;
+  }
+
+  &[open] > summary .profile-accordion__chevron {
+    transform: rotate(180deg);
+  }
+
+  &__panel {
+    padding: 0.75rem 0.85rem 0.85rem;
+    border-top: 1px solid rgba(85, 85, 85, 0.16);
+  }
+}
+
+.chart-wrapper--inventory-areas-table {
+  position: relative;
+  z-index: 3;
+  isolation: isolate;
+}
+
+.mhc-inventory-muni-tables {
+  width: 100%;
+  min-width: 0;
+
+  .profile-accordion__panel {
+    padding-top: 0.65rem;
+  }
+
+  .profile-muni-summary-table {
+    border: none;
+
+    th[scope="row"] {
+      font-weight: 500;
+      width: 62%;
+    }
+  }
+}
+
+.profile-data-table {
+  width: 100%;
+  min-width: 0;
+
+  &__toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    margin: 0 0 0.65rem;
+    font-style: normal;
+  }
+
+  &__count {
+    margin: 0;
+  }
+
+  &__range {
+    color: #64748b;
+  }
+
+  &__pagination {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 12px;
+    color: #475569;
+  }
+
+  &__page-btn {
+    border: 1px solid rgba(85, 85, 85, 0.28);
+    border-radius: 4px;
+    background: #fff;
+    padding: 4px 10px;
+    font-family: "skolar-sans-latin", Helvetica, sans-serif;
+    font-size: 12px;
+    cursor: pointer;
+
+    &:hover:not(:disabled) {
+      border-color: #44ad89;
+      color: #1f4e46;
+    }
+
+    &:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+  }
+
+  &__page-label {
+    white-space: nowrap;
+  }
+
+  &__status {
+    margin: 0;
+    color: #64748b;
+    font-family: "skolar-sans-latin", Helvetica, sans-serif;
+    font-size: 14px;
+  }
+
+  &__scroll {
+    max-height: min(28rem, 55vh);
+    overflow: auto;
+    border: 1px solid #dee2e6;
+    border-radius: 4px;
+    background: #fff;
+
+    &::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+
+    &::-webkit-scrollbar-thumb {
+      background: #888;
+      border-radius: 4px;
+    }
+  }
+
+  &__grid {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: "skolar-sans-latin", Helvetica, sans-serif;
+    font-size: 13px;
+
+    th,
+    td {
+      padding: 0.55rem 0.65rem;
+      border-bottom: 1px solid #dee2e6;
+      text-align: left;
+      vertical-align: top;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    th {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      background: #f8f9fa;
+      font-weight: 600;
+      font-size: 12px;
+      text-transform: none;
+      padding: 0;
+    }
+
+    tbody tr:nth-child(odd) {
+      background: #fafafa;
+    }
+
+    tbody tr:hover {
+      background: #f3f4f6;
+    }
+
+    &--inventory-areas {
+      min-width: 72rem;
+      table-layout: fixed;
+    }
+  }
+
+  &__sort-btn {
+    width: 100%;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.35rem;
+    padding: 0.55rem 0.65rem;
+    border: none;
+    background: transparent;
+    text-align: left;
+    font: inherit;
+    font-weight: 600;
+    color: #1f4e46;
+    cursor: pointer;
+
+    &:hover {
+      background: rgba(68, 173, 137, 0.08);
+    }
+
+    &:focus-visible {
+      outline: 2px solid #44ad89;
+      outline-offset: -2px;
+    }
+  }
+
+  &__header-label {
+    line-height: 1.35;
+    hyphens: auto;
+  }
+
+  &__sort-icon {
+    flex-shrink: 0;
+    margin-top: 0.1rem;
+    font-size: 10px;
+    color: #64748b;
+  }
+
+  &__col--historic_n {
+    width: 14%;
+  }
+
+  &__col--type {
+    width: 9%;
+  }
+
+  &__col--designatio {
+    width: 10%;
+  }
+
+  &__col--use_type {
+    width: 11%;
+  }
+
+  &__col--significan {
+    width: 11%;
+  }
+
+  &__col--address {
+    width: 16%;
+  }
+
+  &__col--constructi {
+    width: 10%;
+  }
+
+  &__col--d_date {
+    width: 10%;
+  }
+
+  &__col--legend {
+    width: 9%;
+  }
+}
+
 .chart-wrapper {
   flex: 1;
   max-width: calc(50% - 3em);
