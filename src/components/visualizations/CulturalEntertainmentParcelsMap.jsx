@@ -764,6 +764,8 @@ export default function CulturalEntertainmentParcelsMap({
             <span className="mhc-inventory-map__count metadata">
               {featureCount == null ? "—" : `${featureCount} parcel${featureCount === 1 ? "" : "s"}`}
             </span>
+          </div>
+          <div className="mhc-inventory-map__sidebar-details">
             {sidebarRows.length > 0 ? (
               <>
                 <strong className="mhc-inventory-map__sidebar-title">Selected parcel</strong>

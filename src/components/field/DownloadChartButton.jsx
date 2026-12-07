@@ -17,9 +17,14 @@ const StyledButton = styled.button`
   font-size: 12px;
   padding: 4px 8px;
 
-  &:hover {
+  &:hover:not(:disabled) {
     color: #6fc68e;
     border-color: #6fc68e;
+  }
+
+  &:disabled {
+    cursor: wait;
+    opacity: 0.6;
   }
 
   i, span {
@@ -38,6 +43,20 @@ const makeSelectChartData = (tables, muni) =>
       {},
     ),
   );
+
+function csvCell(value) {
+  if (value == null) return "";
+  const text = String(value);
+  if (/[",\n\r]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
+  return text;
+}
+
+function profileApiMuniName(municipality) {
+  if (String(municipality || "").toLowerCase() === "manchester-by-the-sea") {
+    return "Manchester-by-the-Sea";
+  }
+  return String(municipality || "").replace("-", " ");
+}
 
 export default function DownloadChartButton({ chart, muni, isSubregion, isRPAregion, displayName }) {
   const selectChartData = React.useMemo(
@@ -72,11 +91,16 @@ export default function DownloadChartButton({ chart, muni, isSubregion, isRPAreg
   // );
   // const rpaCache = useSelector(selectRPAregionCache);
 
-  const downloadCsv = () => {
+  const [downloading, setDownloading] = React.useState(false);
+
+  const downloadCsv = async () => {
     try {
       const tableName = Object.keys(chartData)[0];
       let data;
-      if (isSubregion) {
+      if (typeof chart.downloadCsvRows === "function") {
+        setDownloading(true);
+        data = await chart.downloadCsvRows(profileApiMuniName(muni));
+      } else if (isSubregion) {
         data = subregionCache;
       // } else if (isRPAregion) {
       //   data = rpaCache;
@@ -89,7 +113,7 @@ export default function DownloadChartButton({ chart, muni, isSubregion, isRPAreg
         return;
       }
 
-      if (typeof chart.filterViewData === "function") {
+      if (typeof chart.downloadCsvRows !== "function" && typeof chart.filterViewData === "function") {
         data = chart.filterViewData(data, chart);
       }
 
@@ -111,13 +135,8 @@ export default function DownloadChartButton({ chart, muni, isSubregion, isRPAreg
       const csv = [
         firstRow,
         headers.join(','),
-        ...data.map(row => 
-          headers.map(header => {
-            const value = row[header];
-            return typeof value === 'string' && value.includes(',') 
-              ? `"${value}"` 
-              : value;
-          }).join(',')
+        ...data.map(row =>
+          headers.map((header) => csvCell(row[header])).join(',')
         )
       ].join('\n');
 
@@ -136,19 +155,24 @@ export default function DownloadChartButton({ chart, muni, isSubregion, isRPAreg
         nameSuffix = muni;
       }
       
-      link.setAttribute('download', `${chart.title}_${nameSuffix}.csv`);
+      const fileTitle = chart.csvFilename
+        || (typeof chart.title === "function" ? "chart" : chart.title);
+      link.setAttribute('download', `${fileTitle}_${nameSuffix}.csv`);
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
     } catch (error) {
       console.error("Error downloading data:", error);
+    } finally {
+      setDownloading(false);
     }
   };
 
   return (
     <StyledButton
       onClick={downloadCsv}
+      disabled={downloading}
       title="Download chart data as CSV"
       aria-label="Download chart data as CSV"
     >
@@ -170,8 +194,11 @@ export default function DownloadChartButton({ chart, muni, isSubregion, isRPAreg
 
 DownloadChartButton.propTypes = {
   chart: PropTypes.shape({
-    title: PropTypes.string,
+    title: PropTypes.oneOfType([PropTypes.string, PropTypes.func]),
     tables: PropTypes.object.isRequired,
+    downloadCsvRows: PropTypes.func,
+    csvFilename: PropTypes.string,
+    filterViewData: PropTypes.func,
   }).isRequired,
   muni: PropTypes.string.isRequired,
   isSubregion: PropTypes.bool,

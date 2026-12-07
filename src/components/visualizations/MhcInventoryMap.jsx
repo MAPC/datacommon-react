@@ -32,7 +32,11 @@ import {
 mapboxgl.accessToken = import.meta.env.VITE_MAPBOX_API_TOKEN;
 
 const EMPTY_FC = { type: "FeatureCollection", features: [] };
-const INITIAL_MAP_PADDING = { top: 28, bottom: 28, left: 28, right: 28 };
+/** Tighter padding so the selected municipality fills more of the map frame. */
+const MUNI_FIT_PADDING = { top: 16, bottom: 16, left: 16, right: 16 };
+const MUNI_FIT_MAX_ZOOM = 15;
+/** Keeps large municipalities (e.g. Boston) from fitting too far out. */
+const MUNI_FIT_MIN_ZOOM = 11.75;
 
 const INVENTORY_SOURCE = "mhc-inventory-src";
 const POINT_CIRCLE_LAYER = "mhc-inventory-point-circle";
@@ -98,6 +102,25 @@ function boundsFromFeatureCollection(fc) {
   return hasGeometry && !bounds.isEmpty() ? bounds : null;
 }
 
+function mhcInventoryDownloadSlug(townName) {
+  return townNameToProfileSlug(townName) || "municipality";
+}
+
+function downloadGeojsonFeatureCollection(fc, filename) {
+  const blob = new Blob([JSON.stringify(fc, null, 2)], {
+    type: "application/geo+json;charset=utf-8",
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename.endsWith(".geojson") ? filename : `${filename}.geojson`;
+  link.rel = "noopener";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
 function waitForMapStyle(map, timeoutMs = 4000) {
   if (!map) return Promise.resolve();
   if (map.isStyleLoaded()) return Promise.resolve();
@@ -116,49 +139,72 @@ function waitForMapStyle(map, timeoutMs = 4000) {
   });
 }
 
-function fitMapToTown(map, townFeature, { duration = 450, maxZoom = 13 } = {}) {
-  if (!map?.isStyleLoaded()) return;
-  const bounds = townFeature?.geometry ? geometryToBounds(townFeature.geometry) : null;
+function runWhenMapReady(map, run) {
+  if (!map) return;
+  const execute = () => {
+    map.resize();
+    run();
+  };
+  if (map.isStyleLoaded()) {
+    execute();
+    return;
+  }
+  map.once("idle", execute);
+}
+
+function fitMapToTown(
+  map,
+  townFeature,
+  { duration = 450, maxZoom = MUNI_FIT_MAX_ZOOM, minZoom = MUNI_FIT_MIN_ZOOM } = {},
+) {
+  if (!map || !townFeature?.geometry) return;
+  const bounds = geometryToBounds(townFeature.geometry);
   if (!bounds) return;
-  map.resize();
-  map.fitBounds(bounds, {
-    padding: INITIAL_MAP_PADDING,
-    maxZoom,
-    duration,
-    essential: true,
+  runWhenMapReady(map, () => {
+    map.fitBounds(bounds, {
+      padding: MUNI_FIT_PADDING,
+      maxZoom,
+      minZoom,
+      duration,
+      essential: true,
+    });
   });
 }
 
 function fitMapToInventory(map, fc, inventoryLayerMode, townFeature) {
-  if (!map?.isStyleLoaded()) return;
+  if (!map) return;
+  const townBounds = townFeature?.geometry ? geometryToBounds(townFeature.geometry) : null;
   const hasInventoryFeatures = (fc?.features?.length ?? 0) > 0;
   const inventoryBounds = hasInventoryFeatures ? boundsFromFeatureCollection(fc) : null;
-  const townBounds = townFeature?.geometry ? geometryToBounds(townFeature.geometry) : null;
-  const target = inventoryBounds || townBounds;
+  const target = townBounds || inventoryBounds;
   if (!target) return;
 
-  map.resize();
-  const maxZoom = inventoryLayerMode === "points" ? 16 : 15;
-  const ne = target.getNorthEast();
-  const sw = target.getSouthWest();
-  const isPointLike =
-    Math.abs(ne.lng - sw.lng) < 1e-6 && Math.abs(ne.lat - sw.lat) < 1e-6;
+  const maxZoom = inventoryLayerMode === "points" ? MUNI_FIT_MAX_ZOOM : 14.5;
 
-  if (isPointLike) {
-    map.flyTo({
-      center: target.getCenter(),
-      zoom: maxZoom,
+  runWhenMapReady(map, () => {
+    if (!townBounds && inventoryBounds) {
+      const ne = inventoryBounds.getNorthEast();
+      const sw = inventoryBounds.getSouthWest();
+      const isPointLike =
+        Math.abs(ne.lng - sw.lng) < 1e-6 && Math.abs(ne.lat - sw.lat) < 1e-6;
+      if (isPointLike) {
+        map.flyTo({
+          center: inventoryBounds.getCenter(),
+          zoom: Math.max(maxZoom, MUNI_FIT_MIN_ZOOM),
+          duration: 450,
+          essential: true,
+        });
+        return;
+      }
+    }
+
+    map.fitBounds(target, {
+      padding: MUNI_FIT_PADDING,
+      maxZoom,
+      minZoom: MUNI_FIT_MIN_ZOOM,
       duration: 450,
       essential: true,
     });
-    return;
-  }
-
-  map.fitBounds(target, {
-    padding: INITIAL_MAP_PADDING,
-    maxZoom,
-    duration: 450,
-    essential: true,
   });
 }
 
@@ -193,6 +239,68 @@ function setSelectedHighlight(map, feature) {
   src.setData({ type: "FeatureCollection", features: [feature] });
 }
 
+function featureLegendRaw(properties) {
+  if (!properties) return "";
+  const raw = properties.LEGEND ?? properties.legend;
+  if (raw == null || raw === "" || raw === " ") return "";
+  return String(raw).trim();
+}
+
+function resolveLegendEntryKey(raw, entries) {
+  if (!raw) return null;
+  const hit = entries.find(
+    (entry) => String(entry.value) === raw || String(entry.label) === raw,
+  );
+  return hit ? hit.value : raw;
+}
+
+function countLegendCategories(fc, entries) {
+  const counts = {};
+  entries.forEach((entry) => {
+    counts[entry.value] = 0;
+  });
+  (fc?.features || []).forEach((feature) => {
+    const raw = featureLegendRaw(feature.properties);
+    const key = resolveLegendEntryKey(raw, entries);
+    if (key == null) return;
+    if (counts[key] === undefined) {
+      counts[key] = 1;
+    } else {
+      counts[key] += 1;
+    }
+  });
+  return counts;
+}
+
+function buildLegendCategoryFilter(enabledValues, entries) {
+  if (!entries.length) return null;
+  const allEnabled = entries.every((entry) => enabledValues.has(entry.value));
+  if (allEnabled) return null;
+  if (!enabledValues.size) {
+    return ["==", ["coalesce", ["get", "LEGEND"], ["get", "legend"], ""], "__none__"];
+  }
+  const tokens = [];
+  entries.forEach((entry) => {
+    if (!enabledValues.has(entry.value)) return;
+    tokens.push(String(entry.value));
+    if (entry.label && entry.label !== entry.value) {
+      tokens.push(String(entry.label));
+    }
+  });
+  return [
+    "in",
+    ["coalesce", ["get", "LEGEND"], ["get", "legend"], ""],
+    ["literal", tokens],
+  ];
+}
+
+function combineGeometryAndLegendFilter(geometryFilter, legendFilter) {
+  if (!legendFilter) return geometryFilter;
+  return ["all", geometryFilter, legendFilter];
+}
+
+const POINT_GEOMETRY_FILTER = ["==", ["geometry-type"], "Point"];
+
 function hasDistrictPolygons(geojson, layerKey) {
   const feature = geojson?.features?.[0];
   const geomType = feature?.geometry?.type || "";
@@ -207,10 +315,9 @@ const SIDEBAR_FIELDS = [
   { keys: ["HISTORIC_N", "historic_n"], label: "Historic name" },
   { keys: ["LEGEND", "legend"], label: "Legend" },
   { keys: ["DESIGNATIO", "designatio"], label: "Designation" },
-  { keys: ["USE_TYPE", "use_type"], label: "use_type" },
+  { keys: ["USE_TYPE", "use_type"], label: "Use Type" },
   { keys: ["SIGNIFICAN", "significan"], label: "Significance" },
   { keys: ["CONSTRUCTI", "constructi"], label: "Construction" },
-  { keys: ["TOWN_NAME", "town_name"], label: "Municipality" },
   { keys: ["ADDRESS", "address"], label: "Address" },
   { keys: ["BUILDER", "BUILDER", "MAKER"], label: "Builder" },
   { keys: ["DATE_CONST", "DATE_CONST"], label: "Date constructed" },
@@ -242,8 +349,12 @@ export default function MhcInventoryMap({ defaultMunicipalityName, defaultMunici
   const [loadError, setLoadError] = useState(null);
   const [featureCount, setFeatureCount] = useState(null);
   const [legendEntries, setLegendEntries] = useState([]);
+  const [legendCounts, setLegendCounts] = useState({});
+  const [legendVisibility, setLegendVisibility] = useState({});
   const [labelMinZoom, setLabelMinZoom] = useState(12);
   const [selectedFeature, setSelectedFeature] = useState(null);
+  const [geojsonDownloadBusy, setGeojsonDownloadBusy] = useState(null);
+  const [geojsonDownloadError, setGeojsonDownloadError] = useState("");
 
   const [showMunicipalLayer, setShowMunicipalLayer] = useState(true);
   const [showMapcRegionLayer, setShowMapcRegionLayer] = useState(false);
@@ -312,6 +423,37 @@ export default function MhcInventoryMap({ defaultMunicipalityName, defaultMunici
     );
   }, [selectedTown, municipalityCache, defaultMunicipalFeature, geojson]);
 
+  const townFeatureForFit = useMemo(() => {
+    const withGeometry = (feat) => (feat?.geometry ? feat : null);
+    const fromSelected = withGeometry(selectedTownFeature);
+    if (fromSelected) return fromSelected;
+
+    const normSelected = normalizeTownName(selectedTown || profileTownName);
+    const normProfile = normalizeTownName(defaultMunicipalityName);
+    const normDefault = normalizeTownName(defaultMunicipalFeature?.properties?.town);
+    const defaultWithGeom = withGeometry(defaultMunicipalFeature);
+    if (defaultWithGeom && normSelected && (normSelected === normDefault || normSelected === normProfile)) {
+      return defaultMunicipalFeature;
+    }
+    if (defaultWithGeom && !normSelected) {
+      return defaultMunicipalFeature;
+    }
+    if (normSelected && geojson?.features?.length) {
+      const fromGeojson = geojson.features.find(
+        (f) => normalizeTownName(f.properties?.town) === normSelected,
+      );
+      if (withGeometry(fromGeojson)) return fromGeojson;
+    }
+    return defaultWithGeom;
+  }, [
+    selectedTownFeature,
+    defaultMunicipalFeature,
+    defaultMunicipalityName,
+    selectedTown,
+    profileTownName,
+    geojson,
+  ]);
+
   const profileUrl = selectedTown
     ? `/profile/${townNameToProfileSlug(selectedTown)}/arts-culture`
     : null;
@@ -322,7 +464,12 @@ export default function MhcInventoryMap({ defaultMunicipalityName, defaultMunici
     }
   }, [profileTownName]);
 
+  useEffect(() => {
+    setGeojsonDownloadError("");
+  }, [selectedTown]);
+
   const inventoryFcRef = useRef(EMPTY_FC);
+  const inventoryLayerCacheRef = useRef({ points: {}, areas: {} });
 
   const updateTownOutline = useCallback(() => {
     const map = mapRef.current;
@@ -359,13 +506,58 @@ export default function MhcInventoryMap({ defaultMunicipalityName, defaultMunici
     applyOutline();
   }, [allMunicipalBoundariesFc, selectedTownFeature]);
 
+  const enabledLegendValues = useMemo(() => {
+    const enabled = new Set();
+    legendEntries.forEach((entry) => {
+      if (legendVisibility[entry.value] !== false) {
+        enabled.add(entry.value);
+      }
+    });
+    return enabled;
+  }, [legendEntries, legendVisibility]);
+
+  const visibleFeatureCount = useMemo(() => {
+    if (!legendEntries.length) return featureCount;
+    let total = 0;
+    legendEntries.forEach((entry) => {
+      if (legendVisibility[entry.value] === false) return;
+      total += legendCounts[entry.value] || 0;
+    });
+    Object.entries(legendCounts).forEach(([key, count]) => {
+      if (legendEntries.some((entry) => entry.value === key)) return;
+      total += count;
+    });
+    return total;
+  }, [legendEntries, legendCounts, legendVisibility, featureCount]);
+
+  const applyInventoryLegendFilters = useCallback(
+    (layerMode, entries, enabledValues) => {
+      const map = mapRef.current;
+      if (!map?.isStyleLoaded()) return;
+      const legendFilter = buildLegendCategoryFilter(enabledValues, entries);
+      const pointFilter = combineGeometryAndLegendFilter(POINT_GEOMETRY_FILTER, legendFilter);
+      const polygonFilter = combineGeometryAndLegendFilter(POLYGON_GEOMETRY_FILTER, legendFilter);
+      const labelFilter = layerMode === "points" ? pointFilter : polygonFilter;
+
+      [POINT_CIRCLE_LAYER, POINT_LAYER].forEach((layerId) => {
+        if (map.getLayer(layerId)) map.setFilter(layerId, pointFilter);
+      });
+      [FILL_LAYER, LINE_LAYER].forEach((layerId) => {
+        if (map.getLayer(layerId)) map.setFilter(layerId, polygonFilter);
+      });
+      if (map.getLayer(LABEL_LAYER)) map.setFilter(LABEL_LAYER, labelFilter);
+    },
+    [],
+  );
+
   const applyInventoryVisibility = useCallback(
     (layerMode) => {
       const map = mapRef.current;
       if (!map?.isStyleLoaded()) return;
       const isPoints = layerMode === "points";
       if (map.getLayer(POINT_CIRCLE_LAYER)) {
-        map.setLayoutProperty(POINT_CIRCLE_LAYER, "visibility", isPoints ? "visible" : "none");
+        // Circle underlay grows with zoom and hides MACRIS type icons (NRHP reads as a yellow dot).
+        map.setLayoutProperty(POINT_CIRCLE_LAYER, "visibility", "none");
       }
       if (map.getLayer(POINT_LAYER)) {
         map.setLayoutProperty(POINT_LAYER, "visibility", isPoints ? "visible" : "none");
@@ -381,8 +573,78 @@ export default function MhcInventoryMap({ defaultMunicipalityName, defaultMunici
     [],
   );
 
+  const toggleLegendCategory = useCallback((value) => {
+    setLegendVisibility((prev) => ({
+      ...prev,
+      [value]: prev[value] === false,
+    }));
+  }, []);
+
+  const setAllLegendVisible = useCallback((visible) => {
+    setLegendVisibility(() => {
+      const next = {};
+      legendEntries.forEach((entry) => {
+        next[entry.value] = visible;
+      });
+      return next;
+    });
+  }, [legendEntries]);
+
+  const fetchInventoryGeojsonForDownload = useCallback(async (layerKind, townName) => {
+    const cacheKey = normalizeTownName(townName);
+    const bucket = inventoryLayerCacheRef.current[layerKind] || {};
+    if (bucket[cacheKey]?.features) {
+      return bucket[cacheKey];
+    }
+    if (layerKind === "points") {
+      const fc = await fetchMhcInventoryPoints(townName);
+      inventoryLayerCacheRef.current.points[cacheKey] = fc;
+      return fc;
+    }
+    const where = buildTownWhereClause(townName);
+    const fc = await fetchArcgisLayerGeojson(MHC_LAYER_IDS.areas, where);
+    inventoryLayerCacheRef.current.areas[cacheKey] = fc;
+    return fc;
+  }, []);
+
+  const handleDownloadGeojson = useCallback(
+    async (layerKind) => {
+      if (!selectedTown || geojsonDownloadBusy) return;
+      setGeojsonDownloadError("");
+      setGeojsonDownloadBusy(layerKind);
+      try {
+        const fc = await fetchInventoryGeojsonForDownload(layerKind, selectedTown);
+        const featureCount = fc?.features?.length ?? 0;
+        if (!featureCount) {
+          setGeojsonDownloadError(
+            `No ${layerKind === "points" ? "point" : "area"} features found for ${selectedTown}.`,
+          );
+          return;
+        }
+        const slug = mhcInventoryDownloadSlug(selectedTown);
+        const label = layerKind === "points" ? "points" : "areas";
+        downloadGeojsonFeatureCollection(
+          fc,
+          `mhc-inventory-${label}-${slug}.geojson`,
+        );
+      } catch (err) {
+        console.error("MHC inventory GeoJSON download failed", err);
+        setGeojsonDownloadError(
+          err?.message || "Could not download GeoJSON. Try again in a moment.",
+        );
+      } finally {
+        setGeojsonDownloadBusy(null);
+      }
+    },
+    [selectedTown, geojsonDownloadBusy, fetchInventoryGeojsonForDownload],
+  );
+
   const selectedTownFeatureRef = useRef(selectedTownFeature);
   selectedTownFeatureRef.current = selectedTownFeature;
+  const townFeatureForFitRef = useRef(townFeatureForFit);
+  townFeatureForFitRef.current = townFeatureForFit;
+  const defaultMunicipalFeatureRef = useRef(defaultMunicipalFeature);
+  defaultMunicipalFeatureRef.current = defaultMunicipalFeature;
   const updateTownOutlineRef = useRef(updateTownOutline);
   updateTownOutlineRef.current = updateTownOutline;
 
@@ -422,8 +684,15 @@ export default function MhcInventoryMap({ defaultMunicipalityName, defaultMunici
       const labelingInfo = drawingInfo.labelingInfo || [];
       const entries = uniqueValueLegendEntries(renderer);
       setLegendEntries(entries);
+      const counts = countLegendCategories(fc, entries);
+      setLegendCounts(counts);
+      const visibility = {};
+      entries.forEach((entry) => {
+        visibility[entry.value] = true;
+      });
+      setLegendVisibility(visibility);
 
-      const townFeature = selectedTownFeatureRef.current;
+      const townFeature = townFeatureForFitRef.current || selectedTownFeatureRef.current;
       const centerLat =
         townFeature?.geometry?.coordinates?.[0]?.[0]?.[1] ??
         MAP_CONFIG.center[1];
@@ -450,12 +719,14 @@ export default function MhcInventoryMap({ defaultMunicipalityName, defaultMunici
             ["linear"],
             ["zoom"],
             10,
-            0.75,
+            0.21,
             14,
-            1.1,
+            0.31,
             17,
-            1.45,
+            0.41,
           ]);
+          liveMap.setLayoutProperty(POINT_LAYER, "icon-allow-overlap", true);
+          liveMap.setLayoutProperty(POINT_LAYER, "icon-ignore-placement", true);
         }
       } else {
         const polygonPaint = buildPolygonLegendPaint(renderer);
@@ -476,6 +747,12 @@ export default function MhcInventoryMap({ defaultMunicipalityName, defaultMunici
       const src = liveMap.getSource(INVENTORY_SOURCE);
       if (src) src.setData(fc);
       inventoryFcRef.current = fc;
+      const cacheKey = normalizeTownName(selectedTown);
+      if (inventoryLayer === "points") {
+        inventoryLayerCacheRef.current.points[cacheKey] = fc;
+      } else {
+        inventoryLayerCacheRef.current.areas[cacheKey] = fc;
+      }
       setFeatureCount(fc.features?.length ?? 0);
 
       const { layout, paint } = labelLayoutWithEsriFont(labelingInfo, minZoom);
@@ -495,6 +772,7 @@ export default function MhcInventoryMap({ defaultMunicipalityName, defaultMunici
       }
 
       applyInventoryVisibility(inventoryLayer);
+      applyInventoryLegendFilters(inventoryLayer, entries, new Set(entries.map((entry) => entry.value)));
       updateTownOutlineRef.current();
       fitMapToInventory(liveMap, fc, inventoryLayer, townFeature);
       syncOverlayOrder(liveMap);
@@ -509,7 +787,7 @@ export default function MhcInventoryMap({ defaultMunicipalityName, defaultMunici
         setLoading(false);
       }
     }
-  }, [inventoryLayer, selectedTown, applyInventoryVisibility]);
+  }, [inventoryLayer, selectedTown, applyInventoryVisibility, applyInventoryLegendFilters]);
 
   useEffect(() => {
     if (!mapContainerRef.current) return undefined;
@@ -535,6 +813,12 @@ export default function MhcInventoryMap({ defaultMunicipalityName, defaultMunici
     };
     const onLeave = () => {
       map.getCanvas().style.cursor = "";
+    };
+
+    const onStyleImageMissing = (e) => {
+      const imageId = e?.id;
+      if (!imageId || !String(imageId).startsWith("mhc-legend-")) return;
+      ensureMhcFallbackImages(map, imageId);
     };
 
     const onLoad = () => {
@@ -568,6 +852,7 @@ export default function MhcInventoryMap({ defaultMunicipalityName, defaultMunici
         type: "circle",
         source: INVENTORY_SOURCE,
         filter: ["==", ["geometry-type"], "Point"],
+        layout: { visibility: "none" },
         paint: {
           "circle-radius": [
             "interpolate",
@@ -593,8 +878,9 @@ export default function MhcInventoryMap({ defaultMunicipalityName, defaultMunici
         filter: ["==", ["geometry-type"], "Point"],
         layout: {
           "icon-image": "mhc-legend-default",
-          "icon-size": 1,
+          "icon-size": 0.31,
           "icon-allow-overlap": true,
+          "icon-ignore-placement": true,
         },
       });
       map.addLayer({
@@ -678,14 +964,28 @@ export default function MhcInventoryMap({ defaultMunicipalityName, defaultMunici
       });
 
       syncOverlayOrder(map);
+      const initialTown =
+        defaultMunicipalFeatureRef.current?.geometry
+          ? defaultMunicipalFeatureRef.current
+          : townFeatureForFitRef.current;
+      if (initialTown?.geometry) {
+        fitMapToTown(map, initialTown, { duration: 0 });
+      }
       setMapReady(true);
-      requestAnimationFrame(() => map.resize());
+      requestAnimationFrame(() => {
+        map.resize();
+        if (initialTown?.geometry) {
+          fitMapToTown(map, initialTown, { duration: 0 });
+        }
+      });
     };
 
     map.on("load", onLoad);
+    map.on("styleimagemissing", onStyleImageMissing);
 
     return () => {
       map.off("load", onLoad);
+      map.off("styleimagemissing", onStyleImageMissing);
       const h = inventoryHandlersRef.current;
       loadGenerationRef.current += 1;
       [POINT_LAYER, POINT_CIRCLE_LAYER, FILL_LAYER, LINE_LAYER].forEach((layerId) => {
@@ -720,17 +1020,28 @@ export default function MhcInventoryMap({ defaultMunicipalityName, defaultMunici
   useEffect(() => {
     if (!mapReady || !selectedTown || !mapRef.current) return undefined;
     const map = mapRef.current;
-    const townFeature = selectedTownFeature;
+    const townFeature = townFeatureForFit;
     const frame = window.requestAnimationFrame(() => {
       if (!townFeature?.geometry) return;
-      fitMapToTown(map, townFeature, { duration: 450, maxZoom: 13 });
+      fitMapToTown(map, townFeature);
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [mapReady, selectedTown, selectedTownFeature]);
+  }, [mapReady, selectedTown, townFeatureForFit]);
 
   useEffect(() => {
     applyInventoryVisibility(inventoryLayer);
   }, [inventoryLayer, mapReady, applyInventoryVisibility]);
+
+  useEffect(() => {
+    if (!mapReady) return;
+    applyInventoryLegendFilters(inventoryLayer, legendEntries, enabledLegendValues);
+  }, [
+    mapReady,
+    inventoryLayer,
+    legendEntries,
+    enabledLegendValues,
+    applyInventoryLegendFilters,
+  ]);
 
   useEffect(() => {
     let cancelled = false;
@@ -978,35 +1289,30 @@ export default function MhcInventoryMap({ defaultMunicipalityName, defaultMunici
 
             <fieldset className="mhc-inventory-map__layer-fieldset">
               <legend className="mhc-inventory-map__field-label">Inventory layer</legend>
-              <div className="mhc-inventory-map__layer-row">
-                <div className="mhc-inventory-map__layer-options">
-                  <label className="mhc-inventory-map__radio">
-                    <input
-                      type="radio"
-                      name="mhc-inventory-layer"
-                      checked={inventoryLayer === "points"}
-                      onChange={() => setInventoryLayer("points")}
-                    />
-                    <span>Points</span>
-                  </label>
-                  <label className="mhc-inventory-map__radio">
-                    <input
-                      type="radio"
-                      name="mhc-inventory-layer"
-                      checked={inventoryLayer === "areas"}
-                      onChange={() => setInventoryLayer("areas")}
-                    />
-                    <span>Areas</span>
-                  </label>
-                </div>
-                {featureCount != null && !loading ? (
-                  <span className="mhc-inventory-map__count metadata">
-                    {featureCount.toLocaleString()} feature{featureCount === 1 ? "" : "s"} in {selectedTown}
-                  </span>
-                ) : null}
+              <div className="mhc-inventory-map__layer-options">
+                <label className="mhc-inventory-map__radio">
+                  <input
+                    type="radio"
+                    name="mhc-inventory-layer"
+                    checked={inventoryLayer === "points"}
+                    onChange={() => setInventoryLayer("points")}
+                  />
+                  <span>Points</span>
+                </label>
+                <label className="mhc-inventory-map__radio">
+                  <input
+                    type="radio"
+                    name="mhc-inventory-layer"
+                    checked={inventoryLayer === "areas"}
+                    onChange={() => setInventoryLayer("areas")}
+                  />
+                  <span>Areas</span>
+                </label>
               </div>
             </fieldset>
+          </div>
 
+          <div className="mhc-inventory-map__sidebar-details">
             {sidebarRows.length > 0 ? (
               <>
                 <strong className="mhc-inventory-map__sidebar-title">Selected site</strong>
@@ -1021,11 +1327,9 @@ export default function MhcInventoryMap({ defaultMunicipalityName, defaultMunici
               </>
             ) : (
               <p className="mhc-inventory-map__sidebar-empty">
-                Click a point or area on the map for details. Labels appear when zoomed in
-                {labelMinZoom > 0 ? ` (zoom ${labelMinZoom}+).` : "."}
+                Click a point or area on the map for details.
               </p>
             )}
-
             {profileUrl && normalizeTownName(selectedTown) !== normalizeTownName(defaultMunicipalityName) ? (
               <a
                 className="mhc-inventory-map__sidebar-link"
@@ -1037,33 +1341,105 @@ export default function MhcInventoryMap({ defaultMunicipalityName, defaultMunici
               </a>
             ) : null}
           </div>
+
+          <div className="mhc-inventory-map__download">
+            <button
+              type="button"
+              className="mhc-inventory-map__download-btn"
+              disabled={!selectedTown || Boolean(geojsonDownloadBusy)}
+              onClick={() => handleDownloadGeojson(inventoryLayer)}
+            >
+              {geojsonDownloadBusy
+                ? `Preparing ${inventoryLayer}…`
+                : "Download GeoJSON"}
+            </button>
+            {geojsonDownloadError ? (
+              <p className="mhc-inventory-map__download-error metadata" role="alert">
+                {geojsonDownloadError}
+              </p>
+            ) : null}
+          </div>
         </aside>
       </div>
       {legendEntries.length > 0 ? (
-        <div className="mhc-inventory-map__legend" aria-label="Map legend">
-          {legendEntries.map((entry) => (
-            <span key={entry.value} className="mhc-inventory-map__legend-item">
-              {inventoryLayer === "points" && entry.symbol?.imageData ? (
-                <img
-                  className="mhc-inventory-map__legend-icon"
-                  src={`data:${entry.symbol.contentType || "image/png"};base64,${entry.symbol.imageData}`}
-                  alt=""
-                  aria-hidden
-                />
-              ) : (
-                <span
-                  className="mhc-inventory-map__legend-swatch"
-                  style={{
-                    background: entry.symbol?.color
-                      ? `rgba(${entry.symbol.color.slice(0, 3).join(",")}, ${(entry.symbol.color[3] ?? 255) / 255})`
-                      : "#ccc",
-                  }}
-                  aria-hidden
-                />
-              )}
-              <span>{entry.label}</span>
-            </span>
-          ))}
+        <div className="mhc-inventory-map__legend" role="group" aria-labelledby="mhc-inventory-legend-title">
+          <div className="mhc-inventory-map__legend-header">
+            <div className="mhc-inventory-map__legend-heading">
+              <h5 id="mhc-inventory-legend-title" className="mhc-inventory-map__legend-title">
+                {inventoryLayer === "points" ? "MACRIS point legend" : "MACRIS area legend"}
+              </h5>
+              {featureCount != null && !loading ? (
+                <span className="mhc-inventory-map__legend-shown">
+                  {(visibleFeatureCount ?? 0).toLocaleString()} of {featureCount.toLocaleString()}{" "}
+                  {inventoryLayer === "points"
+                    ? featureCount === 1 ? "point" : "points"
+                    : featureCount === 1 ? "area" : "areas"}{" "}
+                  shown
+                </span>
+              ) : null}
+            </div>
+            <div className="mhc-inventory-map__legend-actions">
+              <button
+                type="button"
+                className="mhc-inventory-map__legend-action"
+                onClick={() => setAllLegendVisible(true)}
+              >
+                Show all
+              </button>
+              <button
+                type="button"
+                className="mhc-inventory-map__legend-action"
+                onClick={() => setAllLegendVisible(false)}
+              >
+                Hide all
+              </button>
+            </div>
+          </div>
+          <ul className="mhc-inventory-map__legend-list">
+            {legendEntries.map((entry) => {
+              const isOn = legendVisibility[entry.value] !== false;
+              const count = legendCounts[entry.value] || 0;
+              return (
+                <li key={entry.value}>
+                  <button
+                    type="button"
+                    className={[
+                      "mhc-inventory-map__legend-item",
+                      isOn ? "" : "mhc-inventory-map__legend-item--off",
+                    ].filter(Boolean).join(" ")}
+                    onClick={() => toggleLegendCategory(entry.value)}
+                    aria-pressed={isOn}
+                  >
+                    {inventoryLayer === "points" && entry.symbol?.imageData ? (
+                      <img
+                        className="mhc-inventory-map__legend-icon"
+                        src={`data:${entry.symbol.contentType || "image/png"};base64,${entry.symbol.imageData}`}
+                        alt=""
+                        aria-hidden
+                      />
+                    ) : (
+                      <span
+                        className="mhc-inventory-map__legend-swatch"
+                        style={{
+                          background: entry.symbol?.color
+                            ? `rgba(${entry.symbol.color.slice(0, 3).join(",")}, ${(entry.symbol.color[3] ?? 255) / 255})`
+                            : "#ccc",
+                        }}
+                        aria-hidden
+                      />
+                    )}
+                    <span className="mhc-inventory-map__legend-label">{entry.label}</span>
+                    <span className="mhc-inventory-map__legend-count">
+                      {count.toLocaleString()}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="mhc-inventory-map__legend-hint metadata">
+            Click a type to show or hide it on the map. Hidden types turn grey and outlined.
+          </p>
         </div>
       ) : null}
       <div className="metadata mhc-inventory-map__source">

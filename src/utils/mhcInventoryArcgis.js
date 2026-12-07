@@ -352,14 +352,14 @@ function dataUrlFromPms(symbol) {
   return `data:${ct};base64,${symbol.imageData}`;
 }
 
-const iconLoadPromises = new Map();
+const iconImageDataCache = new Map();
 
-const MHC_FALLBACK_IMAGE_ID = "mhc-legend-default";
+export const MHC_FALLBACK_IMAGE_ID = "mhc-legend-default";
+/** Upsampled texture so tiny ArcGIS PMS icons do not mipmap-fade when zooming. */
+const MHC_ICON_TEXTURE_SIZE = 64;
+const MHC_ICON_PIXEL_RATIO = 2;
 
-/** Minimal placeholder so symbol layers do not fail before PMS icons load. */
-export function ensureMhcFallbackImages(map) {
-  if (!map || map.hasImage(MHC_FALLBACK_IMAGE_ID)) return;
-  const size = 8;
+function placeholderIconImageData(size = MHC_ICON_TEXTURE_SIZE) {
   const data = new Uint8Array(size * size * 4);
   for (let i = 0; i < size * size; i += 1) {
     const o = i * 4;
@@ -368,11 +368,50 @@ export function ensureMhcFallbackImages(map) {
     data[o + 2] = 70;
     data[o + 3] = 220;
   }
-  map.addImage(
-    MHC_FALLBACK_IMAGE_ID,
-    { width: size, height: size, data },
-    { pixelRatio: 1 },
-  );
+  return { width: size, height: size, data };
+}
+
+function rasterizeIconImage(img, size = MHC_ICON_TEXTURE_SIZE) {
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  ctx.imageSmoothingEnabled = false;
+  const srcW = img.width || 1;
+  const srcH = img.height || 1;
+  const scale = Math.min(size / srcW, size / srcH);
+  const w = Math.max(1, Math.round(srcW * scale));
+  const h = Math.max(1, Math.round(srcH * scale));
+  ctx.drawImage(img, Math.floor((size - w) / 2), Math.floor((size - h) / 2), w, h);
+  return ctx.getImageData(0, 0, size, size);
+}
+
+function addMhcIconToMap(map, imageId, imageData) {
+  if (!map || !imageId || !imageData || map.hasImage(imageId)) return;
+  map.addImage(imageId, imageData, { pixelRatio: MHC_ICON_PIXEL_RATIO });
+}
+
+function loadPmsImageData(symbol) {
+  const dataUrl = dataUrlFromPms(symbol);
+  if (!dataUrl) return Promise.reject(new Error("no PMS image data"));
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        resolve(rasterizeIconImage(img));
+      } catch (err) {
+        reject(err);
+      }
+    };
+    img.onerror = reject;
+    img.src = dataUrl;
+  });
+}
+
+/** Minimal placeholder so symbol layers do not fail before PMS icons load. */
+export function ensureMhcFallbackImages(map, imageId = MHC_FALLBACK_IMAGE_ID) {
+  if (!map || !imageId || map.hasImage(imageId)) return;
+  map.addImage(imageId, placeholderIconImageData(), { pixelRatio: MHC_ICON_PIXEL_RATIO });
 }
 
 export const POLYGON_GEOMETRY_FILTER = [
@@ -421,42 +460,22 @@ export async function loadMhcPointIcons(map, renderer) {
     entries.map(async (entry) => {
       if (entry.symbol?.type !== "esriPMS") return;
       const imageId = mhcIconIdForValue(entry.value);
-      if (map.hasImage(imageId)) {
-        added.push(imageId);
-        return;
+      if (!iconImageDataCache.has(imageId)) {
+        iconImageDataCache.set(
+          imageId,
+          loadPmsImageData(entry.symbol).catch((err) => {
+            iconImageDataCache.delete(imageId);
+            throw err;
+          }),
+        );
       }
-      if (iconLoadPromises.has(imageId)) {
-        await iconLoadPromises.get(imageId);
-        added.push(imageId);
-        return;
-      }
 
-      const dataUrl = dataUrlFromPms(entry.symbol);
-      if (!dataUrl) return;
-
-      const pending = new Promise((resolve, reject) => {
-        const img = new Image();
-        img.onload = () => {
-          try {
-            if (!map.hasImage(imageId)) {
-              map.addImage(imageId, img, { pixelRatio: 1 });
-            }
-            resolve(imageId);
-          } catch (err) {
-            reject(err);
-          }
-        };
-        img.onerror = reject;
-        img.src = dataUrl;
-      });
-
-      iconLoadPromises.set(imageId, pending);
       try {
-        await pending;
+        const imageData = await iconImageDataCache.get(imageId);
+        addMhcIconToMap(map, imageId, imageData);
         added.push(imageId);
       } catch (err) {
         console.warn("MHC icon load failed", entry.value, err);
-        iconLoadPromises.delete(imageId);
       }
     }),
   );
@@ -487,8 +506,12 @@ export function buildLegendIconImageExpression(renderer) {
       pairs.push(String(entry.label), id);
     }
   });
-  const fallback = mhcIconIdForValue(entries[entries.length - 1]?.value);
-  return ["match", ["get", "LEGEND"], ...pairs, fallback];
+  return [
+    "match",
+    ["coalesce", ["get", "LEGEND"], ["get", "legend"], ""],
+    ...pairs,
+    MHC_FALLBACK_IMAGE_ID,
+  ];
 }
 
 /**

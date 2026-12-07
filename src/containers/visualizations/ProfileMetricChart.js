@@ -25,6 +25,8 @@ const mapStateToProps = (state, props) => {
     const statTitle = resolveChartTitle(chart, { muni, displayName, tableRow: sourceRow });
     return {
       displayValue,
+      breakdown: Array.isArray(row.breakdown) ? row.breakdown : [],
+      breakdownNote: row.breakdownNote || "",
       hasData: metricHasData(transformed),
       isLoading,
       title: statTitle,
@@ -48,6 +50,8 @@ const mapStateToProps = (state, props) => {
 
   return {
     displayValue: "",
+    breakdown: [],
+    breakdownNote: "",
     hasData: false,
     isLoading,
     title: resolveChartTitle(chart, { muni, displayName }),

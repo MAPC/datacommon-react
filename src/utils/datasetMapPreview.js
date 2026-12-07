@@ -1384,7 +1384,7 @@ function formatQuantitativeMapNumber(n, unit) {
 export function getColumnUnit(column) {
   if (!column) return null;
   const name = String(column.name || "");
-  const alias = String(column.alias || column.label || "").trim();
+  const alias = String(column.alias || "").trim();
   const details = String(column.details || "");
 
   if (
