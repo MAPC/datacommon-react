@@ -19,6 +19,16 @@
       gap: 1.5rem;
     }
 
+    &--inventory-areas-table {
+      position: relative;
+      z-index: 5;
+    }
+
+    &--inventory-map {
+      position: relative;
+      z-index: 1;
+    }
+
     &--full-width-map {
       > .municipal-finance-overrides-map {
         flex: 1 1 100%;
@@ -149,6 +159,14 @@
         }
       }
 
+      > .chart-wrapper--full-width {
+        flex: 1 1 100%;
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
+      }
+
       > .mhc-inventory-map {
         flex: 1 1 100%;
         width: 100%;
@@ -171,6 +189,7 @@
         flex: 1 1 280px;
         min-width: 0;
         min-height: 400px;
+        overflow: hidden;
       }
 
       .mhc-inventory-map__canvas {

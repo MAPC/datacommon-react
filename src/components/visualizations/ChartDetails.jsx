@@ -239,7 +239,8 @@ const ChartDetails = ({
   // Used by the "View data table" modal to fetch column alias metadata.
   // If the chart has multiple backing tables, we use the first one.
   const primaryTableKey = Object.keys(chart.tables || {})[0];
-  const primaryTableKeyForMetadata = normalizeTableKeyForMetadata(primaryTableKey);
+  const primaryTableKeyForMetadata = chart.metadataTableKey
+    ?? normalizeTableKeyForMetadata(primaryTableKey);
 
   const selectChartData = useMemo(
     () => makeSelectChartData(Object.keys(chart.tables), muni),
@@ -718,6 +719,7 @@ ChartDetails.propTypes = {
     valueModeTitleSuffix: PropTypes.bool,
     valueModeToggleAriaLabel: PropTypes.string,
     filterViewData: PropTypes.func,
+    metadataTableKey: PropTypes.string,
     methodology: PropTypes.string,
   }).isRequired,
   muni: PropTypes.string.isRequired,

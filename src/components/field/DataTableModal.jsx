@@ -285,10 +285,11 @@ const DataTableModal = ({ show, handleClose, data, title, muni, tableKey }) => {
 
       const schema = tableKeyStr.slice(0, firstDot);
       const table = tableKeyStr.slice(firstDot + 1);
+      const database = schema === "mapc" ? "gisdata" : "ds";
 
       try {
         const res = await fetch(
-          `/api/metadata?token=${import.meta.env.VITE_MAPC_API_TOKEN}&database=ds&schema=${encodeURIComponent(schema)}&table=${encodeURIComponent(table)}&useNewMetadata=true`,
+          `/api/metadata?token=${import.meta.env.VITE_MAPC_API_TOKEN}&database=${database}&schema=${encodeURIComponent(schema)}&table=${encodeURIComponent(table)}&useNewMetadata=true`,
         );
         if (!res.ok) {
           throw new Error(`Metadata HTTP error: ${res.status}`);

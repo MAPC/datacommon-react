@@ -22,6 +22,9 @@ import LineChart from "../containers/visualizations/LineChart";
 import GaugeChart from "../containers/visualizations/GaugeChart";
 import MultiGaugeChart from "../containers/visualizations/MultiGaugeChart";
 import ProfileMetricChart from "../containers/visualizations/ProfileMetricChart";
+import ProfileDataTable from "../containers/visualizations/ProfileDataTable";
+import MhcInventoryMuniSummaryTables from "../containers/visualizations/MhcInventoryMuniSummaryTables";
+import ProfileAccordionSection from "./visualizations/ProfileAccordionSection";
 import CulturalEntertainmentParcelsMetricChart from "../containers/visualizations/CulturalEntertainmentParcelsMetricChart";
 import ProfileMetricGridChart from "../containers/visualizations/ProfileMetricGridChart";
 import TreeMap from "../containers/visualizations/TreeMap";
@@ -998,6 +1001,46 @@ const CommunityProfilesView = ({ name, municipalFeature, muniSlug }) => {
               </div>
               {activeTab === "arts-culture" ? (
                 <div className="tab__row tab__row--full-width-map">
+                  <ChartDetails
+                    chart={charts["arts-culture"].mhc_inventory_muni_summary}
+                    muni={muni}
+                    displayName={name}
+                    onViewData={handleShowModal}
+                    wrapperClassName="chart-wrapper--full-width"
+                  >
+                    <MhcInventoryMuniSummaryTables
+                      chart={charts["arts-culture"].mhc_inventory_muni_summary}
+                      muni={muni}
+                    />
+                  </ChartDetails>
+                </div>
+              ) : null}
+              {activeTab === "arts-culture" ? (
+                <div className="tab__row tab__row--full-width-map tab__row--inventory-areas-table">
+                  <ChartDetails
+                    chart={charts["arts-culture"].mhc_inventory_areas_table}
+                    muni={muni}
+                    displayName={name}
+                    onViewData={handleShowModal}
+                    wrapperClassName="chart-wrapper--full-width chart-wrapper--inventory-areas-table"
+                  >
+                    <ProfileAccordionSection
+                      title={
+                        charts["arts-culture"].mhc_inventory_areas_table.accordionTitle
+                        || "Inventory areas table"
+                      }
+                      defaultOpen={charts["arts-culture"].mhc_inventory_areas_table.accordionDefaultOpen ?? false}
+                    >
+                      <ProfileDataTable
+                        chart={charts["arts-culture"].mhc_inventory_areas_table}
+                        muni={muni}
+                      />
+                    </ProfileAccordionSection>
+                  </ChartDetails>
+                </div>
+              ) : null}
+              {activeTab === "arts-culture" ? (
+                <div className="tab__row tab__row--full-width-map tab__row--inventory-map">
                   <MhcInventoryMap
                     key={muniSlug}
                     defaultMunicipalityName={name}
