@@ -452,16 +452,19 @@
   }
 
   .digital-equity-resources,
-  .municipal-finances-resources {
+  .municipal-finances-resources,
+  .arts-culture-resources {
     .digital-equity-resources__content,
-    .municipal-finances-resources__content {
+    .municipal-finances-resources__content,
+    .arts-culture-resources__content {
       padding: 0.5rem 0;
       font-size: $font_size-xsmall;
       color: $color_font-medium;
     }
 
     .digital-equity-resources__title,
-    .municipal-finances-resources__title {
+    .municipal-finances-resources__title,
+    .arts-culture-resources__title {
       margin: 0 0 0.5rem 0;
       font-size: $font_size-medium;
       font-weight: 700;
@@ -469,7 +472,8 @@
     }
 
     .digital-equity-resources__list,
-    .municipal-finances-resources__list {
+    .municipal-finances-resources__list,
+    .arts-culture-resources__list {
       margin: 0;
       padding-left: 1rem;
       li {
