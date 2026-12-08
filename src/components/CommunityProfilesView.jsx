@@ -998,6 +998,16 @@ const CommunityProfilesView = ({ name, municipalFeature, muniSlug }) => {
                   <PieChart chart={charts["arts-culture"].mhc_inventory_point_type_pie} muni={muni} />
                 </ChartDetails>
               </div>
+              <div className="tab__row">
+                <ChartDetails
+                  chart={charts["arts-culture"].mhc_inventory_construction_pie}
+                  muni={muni}
+                  displayName={name}
+                  onViewData={handleShowModal}
+                >
+                  <PieChart chart={charts["arts-culture"].mhc_inventory_construction_pie} muni={muni} />
+                </ChartDetails>
+              </div>
               {activeTab === "arts-culture" ? (
                 <div className="tab__row tab__row--full-width-map tab__row--inventory-areas-table">
                   <ChartDetails
