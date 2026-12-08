@@ -327,8 +327,9 @@ class DataViewerClass extends React.Component {
         const descriptionData = metadata.find((row) => row.name === "descriptn");
         const columnKeys = metadata
           .filter((object) => tableResults[0] && Object.keys(tableResults[0]).includes(object.name))
-          .filter((header) => header.name !== "seq_id") // never show seq_id even if it's in metadata
-          .filter((header) => header.name !== "shape"); // never show shape even if it's in metadata
+          .filter(header => header.name !== "seq_id") // never show seq_id even if it's in metadata
+          .filter(header => header.name !== "shape") // never show shape even if it's in metadata
+          .filter(header => header.name !== "point") // never show point even if it's in metadata
 
         // Process the distinct year data
         const distinctYears = yearResults.map((year) => Object.values(year)[0]).sort().reverse();
@@ -367,8 +368,9 @@ class DataViewerClass extends React.Component {
           dataset.geography,
           { menu1: dataset.menu1, sampleRow: tableResults[0] },
         );
-        if (dataset.schemaname === "tabular") {
-          if (geographyType === "municipal") {
+        const hasMunicipalColumn = columnKeys.find(col => col.name === 'municipal');
+        if (dataset.schemaname === "tabular" || hasMunicipalColumn) {
+          if (geographyType === "municipal" || hasMunicipalColumn) {
             geographyColumn = resolveTableGeographyColumn(tableResults[0]);
             if (geographyColumn) {
               const geoSet = new Set();
