@@ -436,7 +436,30 @@ const mhcInventoryAreasMuniTable = {
   specialFetch: fetchMhcInventoryAreasMuniForMunicipality,
 };
 
-const mhcInventoryPointCountColumns = ["type", "use_type", "significan"];
+const mhcInventoryPointCountColumns = ["type", "use_type", "significan", "constructi"];
+
+const mhcConstructionPeriods = [
+  { label: "Contact (1500–1619)", min: 1500, max: 1619, color: "#1F4E46" },
+  { label: "Plantation (1620–1674)", min: 1620, max: 1674, color: "#FDD93A" },
+  { label: "Colonial (1675–1774)", min: 1675, max: 1774, color: "#287CCB" },
+  { label: "Federal (1775–1829)", min: 1775, max: 1829, color: "#A33B32" },
+  { label: "Early Industrial (1830–1869)", min: 1830, max: 1869, color: "#8FBF4D" },
+  { label: "Late Industrial (1870–1914)", min: 1870, max: 1914, color: "#7A4E9A" },
+  { label: "Early Modern (1915–1965)", min: 1915, max: 1965, color: "#3DB5C8" },
+  { label: "No Date", color: "#E4E4E4" },
+];
+
+const mhcNoDatePeriod = mhcConstructionPeriods[mhcConstructionPeriods.length - 1];
+
+const mhcConstructionPeriodForYear = (value) => {
+  const text = String(value ?? "").trim();
+  if (!text) return mhcNoDatePeriod;
+  const year = /^\d{4}$/.test(text) ? Number(text) : NaN;
+  if (!Number.isFinite(year)) return null;
+  return mhcConstructionPeriods.find((period) => (
+    period.min != null && year >= period.min && year <= period.max
+  )) || null;
+};
 const mhcInventoryPointCountColors = Array.from(colors.CHART.EXTENDED.values());
 
 const mhcInventoryPointCountMethodologyBase =
@@ -3570,6 +3593,7 @@ export default {
     mhc_inventory_point_counts: {
       type: "stacked-bar",
       title: "Count of Historic Inventory Points by Type",
+      showBarEndLabels: true,
       horizontalBandPadding: 0.12,
       horizontalMinBarHeight: 32,
       alwaysWrapHorizontalCategoryLabels: true,
@@ -3624,6 +3648,39 @@ export default {
           count,
           y: count,
         }));
+      },
+    },
+    mhc_inventory_construction_pie: {
+      type: "pie",
+      title: "Known Historic Resources by Year of Construction",
+      preserveSliceOrder: true,
+      legendShowsCount: true,
+      pieMaxWidth: 280,
+      tables: {
+        "mapc.mhc_inventory_pt": mhcInventoryPointCountsTable,
+      },
+      source: "MassGIS",
+      timeframe: mhcInventoryTimeframe,
+      methodology:
+        "Counts Massachusetts Historical Commission inventory points by construction year. Each year is assigned to one period: Contact (1500–1619), Plantation (1620–1674), Colonial (1675–1774), Federal (1775–1829), Early Industrial (1830–1869), Late Industrial (1870–1914), or Early Modern (1915–1965). No Date includes only points with an empty construction year. Points with a year outside these periods are not shown.",
+      transformer: (tables) => {
+        const rows = tables["mapc.mhc_inventory_pt"] || [];
+        const counts = new Map(mhcConstructionPeriods.map((period) => [period.label, 0]));
+        rows.forEach((row) => {
+          const period = mhcConstructionPeriodForYear(row.constructi ?? row.CONSTRUCTI);
+          if (!period) return;
+          counts.set(period.label, (counts.get(period.label) || 0) + 1);
+        });
+        return mhcConstructionPeriods
+          .filter((period) => counts.get(period.label) > 0)
+          .map((period) => ({
+            label: period.label,
+            value: counts.get(period.label),
+            count: counts.get(period.label),
+            y: counts.get(period.label),
+            color: period.color,
+            hatch: Boolean(period.hatch),
+          }));
       },
     },
     mhc_inventory_areas_table: {
