@@ -341,6 +341,8 @@ const CommunityProfilesView = ({ name, municipalFeature, muniSlug }) => {
         .tab__row.digital-equity-resources *,
         .tab__row.municipal-finances-resources,
         .tab__row.municipal-finances-resources *,
+        .tab__row.arts-culture-resources,
+        .tab__row.arts-culture-resources *,
         .tab__row.trail-profile-embed,
         .tab__row.trail-profile-embed * {
           display: none !important;
@@ -1041,6 +1043,42 @@ const CommunityProfilesView = ({ name, municipalFeature, muniSlug }) => {
                   />
                 </div>
               ) : null}
+              <div className="tab__row arts-culture-resources">
+                <div className="chart-wrapper" style={{ maxWidth: "100%", flex: "0 0 100%" }}>
+                  <div className="arts-culture-resources__content">
+                    <h4 className="arts-culture-resources__title">Additional Resources</h4>
+                    <ul className="arts-culture-resources__list">
+                      <li>
+                        <a
+                          href="https://www.mapc.org/our-work/expertise/arts-and-culture/"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          MAPC Arts and Culture Home Page
+                        </a>
+                      </li>
+                      <li>
+                        <a
+                          href="https://artsandplanning.mapc.org/"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          Arts & Planning Toolkit
+                        </a>
+                      </li>
+                      <li>
+                        <a
+                          href="https://www.mass.gov/info-details/massgis-data-mhc-historic-inventory"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          MassGIS Data: MHC Historic Inventory
+                        </a>
+                      </li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
             </Tab>
           </div>
         </div>
