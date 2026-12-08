@@ -441,6 +441,116 @@ const buildProfileMetricChartSvg = (chartWrapper) => {
   return { svg, width: cardW, height: cardH, exportMethod: 'measured-ui' };
 };
 
+const SUMMARY_TABLE_ROW_MIN = 28;
+const SUMMARY_TABLE_PAD_X = 12;
+
+const buildMuniSummaryTableSvg = (chartWrapper, table) => {
+  const ns = 'http://www.w3.org/2000/svg';
+  const sampleCell = table.querySelector('tbody th, tbody td, thead th') || table;
+  const cs = window.getComputedStyle(sampleCell);
+  const fontSize = parseFloat(cs.fontSize) || 13;
+  const lineHeight = Math.max(fontSize * 1.35, Number.isFinite(parseFloat(cs.lineHeight)) ? parseFloat(cs.lineHeight) : fontSize * 1.35);
+  const headerCells = Array.from(table.querySelectorAll('thead th')).map((cell) => cell.textContent.trim());
+  const bodyRows = Array.from(table.querySelectorAll('tbody tr')).map((row) => (
+    Array.from(row.children).map((cell) => cell.textContent.trim())
+  ));
+
+  const contentWidth = Math.max(520, Math.min(chartWrapper.clientWidth || 680, 760));
+  const countColWidth = 128;
+  const measureColWidth = contentWidth - countColWidth;
+  const measureTextWidth = Math.max(160, measureColWidth - SUMMARY_TABLE_PAD_X * 2);
+  const countTextWidth = Math.max(48, countColWidth - SUMMARY_TABLE_PAD_X * 2);
+
+  const measureLines = bodyRows.map((row) => wrapTextWithCanvas(row[0] || '', measureTextWidth, cs));
+  const headerMeasureLines = wrapTextWithCanvas(headerCells[0] || 'Measure', measureTextWidth, cs);
+  const headerCountLines = wrapTextWithCanvas(headerCells[1] || 'Count', countTextWidth, cs);
+  const rowHeights = measureLines.map((lines) => (
+    Math.max(SUMMARY_TABLE_ROW_MIN, lines.length * lineHeight + 14)
+  ));
+  const headerHeight = Math.max(
+    SUMMARY_TABLE_ROW_MIN,
+    Math.max(headerMeasureLines.length, headerCountLines.length) * lineHeight + 12,
+  );
+  const tableHeight = headerHeight + rowHeights.reduce((sum, height) => sum + height, 0);
+
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('width', String(contentWidth));
+  svg.setAttribute('height', String(tableHeight));
+  svg.setAttribute('viewBox', `0 0 ${contentWidth} ${tableHeight}`);
+  svg.setAttribute('font-family', CHART_SVG_FONT_FAMILY);
+
+  const background = document.createElementNS(ns, 'rect');
+  background.setAttribute('width', String(contentWidth));
+  background.setAttribute('height', String(tableHeight));
+  background.setAttribute('fill', '#ffffff');
+  background.setAttribute('stroke', '#dee2e6');
+  svg.appendChild(background);
+
+  const headerBackground = document.createElementNS(ns, 'rect');
+  headerBackground.setAttribute('width', String(contentWidth));
+  headerBackground.setAttribute('height', String(headerHeight));
+  headerBackground.setAttribute('fill', '#f8f9fa');
+  svg.appendChild(headerBackground);
+
+  const drawLines = (lines, x, rowTop, rowHeight, anchor, weight) => {
+    const blockHeight = Math.max(lineHeight, lines.length * lineHeight);
+    let y = rowTop + (rowHeight - blockHeight) / 2 + fontSize * 0.82;
+    lines.forEach((line) => {
+      const text = document.createElementNS(ns, 'text');
+      text.setAttribute('x', String(x));
+      text.setAttribute('y', String(Math.round(y)));
+      text.setAttribute('font-family', pickExportFontFamily(cs.fontFamily));
+      text.setAttribute('font-size', cs.fontSize || `${fontSize}px`);
+      text.setAttribute('font-weight', weight);
+      text.setAttribute('fill', '#1e293b');
+      if (anchor) text.setAttribute('text-anchor', anchor);
+      text.textContent = line;
+      svg.appendChild(text);
+      y += lineHeight;
+    });
+  };
+
+  drawLines(headerMeasureLines, SUMMARY_TABLE_PAD_X, 0, headerHeight, null, '600');
+  drawLines(headerCountLines, contentWidth - SUMMARY_TABLE_PAD_X, 0, headerHeight, 'end', '600');
+
+  let yCursor = headerHeight;
+  bodyRows.forEach((row, index) => {
+    const rowHeight = rowHeights[index];
+    if (index % 2 === 0) {
+      const stripe = document.createElementNS(ns, 'rect');
+      stripe.setAttribute('y', String(yCursor));
+      stripe.setAttribute('width', String(contentWidth));
+      stripe.setAttribute('height', String(rowHeight));
+      stripe.setAttribute('fill', '#fafafa');
+      svg.appendChild(stripe);
+    }
+    const rule = document.createElementNS(ns, 'line');
+    rule.setAttribute('x1', '0');
+    rule.setAttribute('x2', String(contentWidth));
+    rule.setAttribute('y1', String(yCursor));
+    rule.setAttribute('y2', String(yCursor));
+    rule.setAttribute('stroke', '#dee2e6');
+    svg.appendChild(rule);
+    drawLines(measureLines[index], SUMMARY_TABLE_PAD_X, yCursor, rowHeight, null, '500');
+    drawLines(
+      wrapTextWithCanvas(row[1] || '', countTextWidth, cs),
+      contentWidth - SUMMARY_TABLE_PAD_X,
+      yCursor,
+      rowHeight,
+      'end',
+      '400',
+    );
+    yCursor += rowHeight;
+  });
+
+  return {
+    svg,
+    width: contentWidth,
+    height: tableHeight,
+    exportMethod: 'muni-summary-table',
+  };
+};
+
 export async function exportChartImageBlob(chartWrapper, { chartTitle = 'Chart Title', hideTitle = false } = {}) {
   if (!chartWrapper) {
     throw new Error('Chart wrapper not found');
@@ -455,13 +565,23 @@ export async function exportChartImageBlob(chartWrapper, { chartTitle = 'Chart T
     const profileMetricGridChart = chartWrapper.querySelector('.ProfileMetricGridChart');
     const profileMetricExportRoot = profileMetricChart || culturalParcelsMetricChart;
     const gaugeChart = chartWrapper.querySelector('.GaugeChart');
+    const muniSummaryTable = chartWrapper.querySelector('.mhc-inventory-muni-tables .profile-muni-summary-table');
 
     let clonedSvg;
     let svgWidth;
     let svgHeight;
     let chartType;
 
-    if (profileMetricGridChart || profileMetricExportRoot) {
+    if (muniSummaryTable) {
+      if (document.fonts?.ready) {
+        await document.fonts.ready;
+      }
+      const built = buildMuniSummaryTableSvg(chartWrapper, muniSummaryTable);
+      clonedSvg = built.svg;
+      svgWidth = built.width;
+      svgHeight = built.height;
+      chartType = 'muni-summary-table';
+    } else if (profileMetricGridChart || profileMetricExportRoot) {
       if (document.fonts?.ready) {
         await document.fonts.ready;
       }
@@ -708,7 +828,9 @@ export async function exportChartImageBlob(chartWrapper, { chartTitle = 'Chart T
       ? Math.max(gaugeChart ? 55 : 40, 30 + titleHeight + 10)
       : (gaugeChart ? 40 : 30);
     const topPadding = chartTop - 40;
-    const chartFooterGap = chartType === 'profile-metric' || chartType === 'profile-metric-grid'
+    const chartFooterGap = chartType === 'profile-metric'
+      || chartType === 'profile-metric-grid'
+      || chartType === 'muni-summary-table'
       ? 16
       : hideTitle
         ? 0

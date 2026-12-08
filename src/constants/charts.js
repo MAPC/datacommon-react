@@ -369,6 +369,22 @@ const mhcInventoryMuniTable = {
   specialFetch: fetchMhcInventoryMuniForMunicipality,
 };
 
+const mhcInventoryMuniSummaryViewColumns = [
+  ...mhcInventoryMuniSummaryColumns.filter((column) => !["muni_id", "release_date"].includes(column)),
+];
+
+const mhcInventoryMuniSummaryRowForView = (row) => {
+  if (!row) return null;
+  const out = {};
+  mhcInventoryMuniSummaryViewColumns.forEach((column) => {
+    const key = Object.keys(row).find((k) => k.toLowerCase() === column.toLowerCase());
+    if (key == null) return;
+    const value = row[key];
+    out[column] = value == null || value === "" || value === " " ? null : value;
+  });
+  return out;
+};
+
 const mhcInventoryStatusMetrics = [
   {
     key: "inventoried",
@@ -3682,6 +3698,22 @@ export default {
             hatch: Boolean(period.hatch),
           }));
       },
+    },
+    mhc_inventory_muni_summary: {
+      type: "profile-accordion-table",
+      title: (municipality) => `Historic inventory summary for ${municipality}`,
+      hideViewDataButton: true,
+      metadataTableKey: "mapc.mhc_inventory_muni",
+      tables: {
+        [mhcInventoryMuniTableKey]: mhcInventoryMuniTable,
+      },
+      source: "MassGIS",
+      timeframe: mhcInventoryTimeframe,
+      methodology:
+        "Municipality-level totals from a summary table aggregated by MAPC based on Massachusetts Historical Commission inventory data, including counts by resource type and map legend category.",
+      filterViewData: (rows) =>
+        (rows || []).map(mhcInventoryMuniSummaryRowForView).filter(Boolean),
+      transformer: (tables) => tables[mhcInventoryMuniTableKey] || [],
     },
     mhc_inventory_areas_table: {
       type: "profile-data-table",
