@@ -35,6 +35,7 @@ import DatasetMapPreview from "./partials/DatasetMapPreview";
 import { municipalityFrameValue, resolveTableGeographyColumn } from "../utils/datasetMapPreview";
 import DownloadAllChartsButton from "./field/DownloadAllChartsButton";
 import DataTableModal from "./field/DataTableModal";
+import CommunityProfileSwitcher from "./CommunityProfileSwitcher";
 import { store } from "../store";
 
 const spin = keyframes`
@@ -452,7 +453,11 @@ const CommunityProfilesView = ({ name, municipalFeature, muniSlug }) => {
       <div className="page-header">
         <div className="container">
           <header>
-            <h2>{capitalize(name)}</h2>
+            <CommunityProfileSwitcher
+              name={capitalize(name)}
+              muniSlug={muniSlug}
+              tab={activeTab}
+            />
           </header>
           <section className="about">
             <div className="outline">

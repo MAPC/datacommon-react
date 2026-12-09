@@ -12,6 +12,7 @@ import StackedAreaChart from "../containers/visualizations/StackedAreaChart";
 import ChartDetails from "./visualizations/ChartDetails";
 import PieChart from "../containers/visualizations/PieChart";
 import DownloadAllChartsButton from './field/DownloadAllChartsButton';
+import CommunityProfileSwitcher from "./CommunityProfileSwitcher";
 import DataTableModal from './field/DataTableModal';
 import GroupedBarChart from "../containers/visualizations/GroupedBarChart";
 import GaugeChart from "../containers/visualizations/GaugeChart";
@@ -115,10 +116,12 @@ const chunkArray = (array, size) => {
 const RPAregionProfilesView = () => {
   const dispatch = useDispatch();
   const { rpaId, tab } = useParams();
-  // RPA region view does not support the Muni finance tab
-  const availableTabs = tabs.filter((t) => t.value !== "municipal-finance");
+  // RPA region view does not support municipal finance or arts & culture.
+  const availableTabs = tabs.filter(
+    (tabItem) => tabItem.value !== "municipal-finance" && tabItem.value !== "arts-culture"
+  );
   const sanitizeTab = (value) =>
-    value && value !== "municipal-finance" ? value : "demographics";
+    value && value !== "municipal-finance" && value !== "arts-culture" ? value : "demographics";
   const [activeTab, setActiveTab] = useState(sanitizeTab(tab));
   const [modalConfig, setModalConfig] = useState({
     show: false,
@@ -165,7 +168,10 @@ const RPAregionProfilesView = () => {
       <div className="page-header">
         <div className="container">
           <header>
-            <h2>{rpa_name}</h2>
+            <CommunityProfileSwitcher
+              name={rpa_name || "MAPC"}
+              tab={activeTab}
+            />
           </header>
           <section className="about">
             <div className="description-wrapper">

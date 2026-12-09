@@ -19,11 +19,10 @@ const SubregionProfilesPage = () => {
     }
   }, [dispatch, subregionData]);
 
-  if (loading || (!error && !Object.keys(subregionData).length)) {
-    return <PageLoader message="Loading subregion data…" />;
-  }
-
-  if (error) {
+  if (!Object.keys(subregionData).length) {
+    if (loading || !error) {
+      return <PageLoader message="Loading subregion data…" />;
+    }
     return <div>Error loading subregion data: {error}</div>;
   }
 
