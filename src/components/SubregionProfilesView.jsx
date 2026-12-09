@@ -15,6 +15,7 @@ import GroupedBarChart from "../containers/visualizations/GroupedBarChart";
 import DataTableModal from './field/DataTableModal';
 import DownloadAllChartsButton from './field/DownloadAllChartsButton';
 import SubregionMunicipalityLinks from "./partials/SubregionMunicipalityLinks";
+import CommunityProfileSwitcher from "./CommunityProfileSwitcher";
 import { fetchSubregionChartData, selectSubregionData } from "../reducers/subregionSlice";
 import ChartDetails from "./visualizations/ChartDetails";
 import { MemberMunicipalitiesContext } from "../utils/profileLinks";
@@ -53,11 +54,15 @@ const SubregionProfilesView = () => {
   const navigate = useNavigate();
   const { subregionId, tab } = useParams();
 
-  // muni-finance not available at subregion level
-  const availableTabs = tabs.filter(tab => tab.value !== 'municipal-finance' && tab.value !== 'public-health');
+  // Municipal finance, public health, and arts & culture are municipality-only.
+  const availableTabs = tabs.filter((tabItem) =>
+    tabItem.value !== "municipal-finance"
+    && tabItem.value !== "public-health"
+    && tabItem.value !== "arts-culture"
+  );
 
   const sanitizeTab = (value) =>
-    value ? value : "demographics";
+    availableTabs.some((tabItem) => tabItem.value === value) ? value : "demographics";
   const [activeTab, setActiveTab] = useState(sanitizeTab(tab));
   const [modalConfig, setModalConfig] = useState({
     show: false,
@@ -143,7 +148,11 @@ const SubregionProfilesView = () => {
         <div className="page-header">
         <div className="container">
           <header>
-            <h2>{subregionName}</h2>
+            <CommunityProfileSwitcher
+              name={subregionName || "Subregion"}
+              subregionId={subregionId}
+              tab={activeTab}
+            />
           </header>
           <section className="about">
             <div className="description-wrapper">
