@@ -21,6 +21,7 @@ import { buildDatasetViewShareSearchParams, DATASET_VIEW_SHARE_MAX_URL_LENGTH } 
 import { getCookie } from "../../utils/cookies";
 import { buildDataStoryPayload, dataStorySharePath, encodeDataStory } from "../../utils/dataStory";
 import styled, { keyframes } from "styled-components";
+import FilterPill from "./FilterPill";
 
 const setSelectYears = (availableYears, updateSelectedYears, selectedYears, { singleSelect = false } = {}) => {
   if (availableYears.length > 0) {
@@ -658,31 +659,6 @@ const setUpdatedAt = (updatedAt) => (
   </li>
 );
 
-const FilterPill = ({ filter, removeColumnFilter }) => {
-  const typeToDisplayName = {
-    contains: 'contains',
-    is: 'is',
-    greaterThan: '>',
-    lessThan: '<',
-    equals: '=',
-    isEmpty: 'is empty',
-    isNotEmpty: 'is not empty',
-  }
-
-  const numericTypes = ['greaterThan', 'lessThan', 'equals'];
-
-  // const key = `${filter.columnName}.${filter.filterType}.${filter.textValue || ''}`
-  const valueText = numericTypes.includes(filter.filterType) ? filter.textValue : `'${filter.textValue}'`;
-  return (
-    <div className="dataset-filter-pill">
-      {filter.column.alias} {typeToDisplayName[filter.filterType]} {filter.textValue ? valueText : ''}
-      <span className="filter-pill-close" onClick={() => removeColumnFilter(filter)}>
-        X
-      </span>
-    </div>
-  )
-}
-
 const spin = keyframes`
   0% { transform: rotate(0deg); }
   100% { transform: rotate(360deg); }
@@ -814,7 +790,7 @@ function DatasetHeader({
     }
 
     return favoriteDatasets.map(fav => fav.table_name).includes(table);
-  }, [favoriteDatasets]);
+  }, [favoriteDatasets, table]);
 
   const embedModalAdjustFilters = useMemo(
     () => (
