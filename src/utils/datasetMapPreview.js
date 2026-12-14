@@ -1,5 +1,10 @@
 /** Helpers for dataset browser map-preview choropleths. */
 
+import { rowMatchesColumnFilters } from "./datasetTablePreview";
+import { reprojectGeometry } from "./projection";
+
+export { massachusettsStatePlaneToWgs84, reprojectGeometry } from "./projection";
+
 export const MAP_VIEW_GEOGRAPHY_TYPES = {
   municipal: "municipal",
   census_tracts: "census_tracts",
@@ -767,6 +772,7 @@ export function filterRowsForMapPreview({
   selectedGeographies = [],
   availableGeographies = [],
   columnFilters = [],
+  filterJoinType = "AND",
 } = {}) {
   let filtered = Array.isArray(rows) ? [...rows] : [];
 
@@ -786,35 +792,7 @@ export function filterRowsForMapPreview({
   }
 
   if (columnFilters?.length) {
-    columnFilters.forEach((filter) => {
-      filtered = filtered.filter((row) => {
-        const columnValue = row[filter.columnKey];
-        if (filter.filterType === "contains") {
-          if (columnValue == null) return false;
-          return String(columnValue).toLowerCase().includes(String(filter.textValue).toLowerCase());
-        }
-        if (filter.filterType === "is") {
-          if (columnValue == null) return false;
-          return String(columnValue) === String(filter.textValue);
-        }
-        if (filter.filterType === "greaterThan") {
-          return Number(columnValue) > Number(filter.textValue);
-        }
-        if (filter.filterType === "lessThan") {
-          return Number(columnValue) < Number(filter.textValue);
-        }
-        if (filter.filterType === "equals") {
-          return Math.abs(Number(columnValue) - Number(filter.textValue)) < 0.005;
-        }
-        if (filter.filterType === "isEmpty") {
-          return columnValue == null || columnValue === "";
-        }
-        if (filter.filterType === "isNotEmpty") {
-          return columnValue != null && columnValue !== "";
-        }
-        return true;
-      });
-    });
+    filtered = filtered.filter((row) => rowMatchesColumnFilters(row, columnFilters, filterJoinType));
   }
 
   return filtered;
@@ -1102,6 +1080,153 @@ function attributeRowsFromFeature(properties = {}) {
   return [properties];
 }
 
+function normalizeMapGeographyKey(value, geographyType) {
+  if (geographyType === MAP_VIEW_GEOGRAPHY_TYPES.census_tracts) return normalizeTractKey(value);
+  if (geographyType === MAP_VIEW_GEOGRAPHY_TYPES.school_districts) return normalizeDistrictKey(value);
+  if (geographyType === MAP_VIEW_GEOGRAPHY_TYPES.schools) return normalizeSchoolKey(value);
+  return normalizeMunicipalKey(value);
+}
+
+function mapGeographyKeyFields(geographyType) {
+  if (geographyType === MAP_VIEW_GEOGRAPHY_TYPES.census_tracts) {
+    return ["ct20_id", "ct10_id", "GEOID", "geoid"];
+  }
+  if (geographyType === MAP_VIEW_GEOGRAPHY_TYPES.school_districts) {
+    return ["districtid", "ORG8CODE", "ORG4CODE", "org8code", "org4code"];
+  }
+  if (geographyType === MAP_VIEW_GEOGRAPHY_TYPES.schools) {
+    return ["schid", "SCHID"];
+  }
+  return ["muni_id", "town_id", "municipal", "muni_name", "town", "NAME", "__mapLabel"];
+}
+
+function mapGeographyKeysFromRecord(record = {}, geographyType) {
+  const keys = [];
+  mapGeographyKeyFields(geographyType).forEach((field) => {
+    const key = normalizeMapGeographyKey(record?.[field], geographyType);
+    if (key) keys.push(key);
+  });
+  const joinKey = record?.__joinKey;
+  if (joinKey && record[joinKey] != null && record[joinKey] !== "") {
+    const key = normalizeMapGeographyKey(record[joinKey], geographyType);
+    if (key) keys.push(key);
+  }
+  return keys;
+}
+
+/** Geography keys for rows that already passed the table/map column filters. */
+export function buildMapGeographyKeySet(rows = [], geographyType = null) {
+  const keys = new Set();
+  (rows || []).forEach((row) => {
+    mapGeographyKeysFromRecord(row, geographyType).forEach((key) => keys.add(key));
+  });
+  return keys;
+}
+
+function rowHasField(row, field) {
+  return Boolean(field) && !!row && Object.prototype.hasOwnProperty.call(row, field);
+}
+
+/**
+ * Year first, then the same column filters as the table, then the selected
+ * category when one is required. A null color value still counts as a row.
+ */
+export function narrowMapRows(
+  rows = [],
+  {
+    columnFilters = [],
+    filterJoinType = "AND",
+    yearColumn = "",
+    selectedYears = [],
+    dimensionSelections = null,
+  } = {},
+) {
+  let next = Array.isArray(rows) ? rows : [];
+  if (yearColumn && selectedYears?.length && next.some((row) => rowHasField(row, yearColumn))) {
+    const yearSet = new Set(selectedYears.map(String));
+    next = next.filter((row) => yearSet.has(String(row?.[yearColumn] ?? "")));
+  }
+  if (columnFilters?.length) {
+    next = next.filter((row) => rowMatchesColumnFilters(row || {}, columnFilters, filterJoinType));
+  }
+  if (dimensionSelections) {
+    next = filterRowsByMapDimensions(next, dimensionSelections);
+  }
+  return next;
+}
+
+function attributeRowsAreDatasetRows(rows, columnFilters, yearColumn, dimensionSelections) {
+  const fields = [
+    ...(columnFilters || []).map((filter) => filter?.column?.name),
+    yearColumn,
+    ...Object.keys(dimensionSelections || {}),
+  ].filter(Boolean);
+  return fields.some((field) => rows.some((row) => rowHasField(row, field)));
+}
+
+/**
+ * Rows left for one polygon after year and table filters.
+ * `fromAttributes: false` means the polygon is only a boundary and the caller
+ * should match it to already-filtered table rows.
+ */
+export function mapRowsForFeature(
+  feature,
+  {
+    columnFilters = [],
+    filterJoinType = "AND",
+    yearColumn = "",
+    selectedYears = [],
+    dimensionSelections = null,
+  } = {},
+) {
+  const rows = attributeRowsFromFeature(feature?.properties || {});
+  if (!attributeRowsAreDatasetRows(rows, columnFilters, yearColumn, dimensionSelections)) {
+    return { fromAttributes: false, rows: [] };
+  }
+  return {
+    fromAttributes: true,
+    rows: narrowMapRows(rows, {
+      columnFilters,
+      filterJoinType,
+      yearColumn,
+      selectedYears,
+      dimensionSelections,
+    }),
+  };
+}
+
+/**
+ * A place can be colored when a row remains after the selected year and the
+ * table filters. Static boundaries use the keys of those table rows.
+ * A remaining row with a null color value still matches; the fill stays grey.
+ */
+export function featureMatchesMapColumnFilters(
+  feature,
+  columnFilters = [],
+  filterJoinType = "AND",
+  filteredGeographyKeys = null,
+  geographyType = null,
+  {
+    yearColumn = "",
+    selectedYears = [],
+    dimensionSelections = null,
+  } = {},
+) {
+  if (!columnFilters?.length && !dimensionSelections) return true;
+  const matched = mapRowsForFeature(feature, {
+    columnFilters,
+    filterJoinType,
+    yearColumn,
+    selectedYears,
+    dimensionSelections,
+  });
+  if (matched.fromAttributes) return matched.rows.length > 0;
+  if (!filteredGeographyKeys?.size) return false;
+  return mapGeographyKeysFromRecord(feature?.properties || {}, geographyType).some((key) =>
+    filteredGeographyKeys.has(key),
+  );
+}
+
 export function normalizeMunicipalKey(value) {
   return String(value || "")
     .trim()
@@ -1225,6 +1350,10 @@ export function buildValueByGeographyFromFeatures({
   geographyType,
   selections = {},
   valueKind = "quantitative",
+  columnFilters = [],
+  filterJoinType = "AND",
+  yearColumn = "",
+  selectedYears = [],
 } = {}) {
   const map = new Map();
   (features || []).forEach((feature) => {
@@ -1262,7 +1391,13 @@ export function buildValueByGeographyFromFeatures({
       key = normalizeMunicipalKey(raw);
     }
     if (!key || isUnmappableEducationGeography(key, geographyType)) return;
-    const matched = filterRowsByMapDimensions(attributeRowsFromFeature(properties), selections);
+    const matched = narrowMapRows(attributeRowsFromFeature(properties), {
+      columnFilters,
+      filterJoinType,
+      yearColumn,
+      selectedYears,
+      dimensionSelections: selections,
+    });
     const source = matched[0];
     if (!source) return;
     const value = mapChoroplethValue(source[valueColumn], valueKind);
@@ -1708,97 +1843,6 @@ export function enrichBoundariesWithValues({
         },
       };
     }),
-  };
-}
-
-/**
- * Convert NAD83 / Massachusetts Mainland (EPSG:26986, meters) → WGS84 lon/lat.
- * Geometry API returns State Plane coordinates; Mapbox needs EPSG:4326.
- * @param {number} x
- * @param {number} y
- * @returns {[number, number]}
- */
-export function massachusettsStatePlaneToWgs84(x, y) {
-  // GRS80 ellipsoid
-  const a = 6378137.0;
-  const f = 1 / 298.257222101;
-  const e2 = 2 * f - f * f;
-  const e = Math.sqrt(e2);
-
-  const deg2rad = Math.PI / 180;
-  const lat1 = 42.68333333333333 * deg2rad;
-  const lat2 = 41.71666666666667 * deg2rad;
-  const lat0 = 41 * deg2rad;
-  const lon0 = -71.5 * deg2rad;
-  const falseEasting = 200000.0;
-  const falseNorthing = 750000.0;
-
-  const m = (lat) => {
-    const sinLat = Math.sin(lat);
-    return (
-      (Math.cos(lat) / Math.sqrt(1 - e2 * sinLat * sinLat))
-    );
-  };
-  const t = (lat) => {
-    const sinLat = Math.sin(lat);
-    return (
-      Math.tan(Math.PI / 4 - lat / 2) /
-      Math.pow((1 - e * sinLat) / (1 + e * sinLat), e / 2)
-    );
-  };
-
-  const m1 = m(lat1);
-  const m2 = m(lat2);
-  const t0 = t(lat0);
-  const t1 = t(lat1);
-  const t2 = t(lat2);
-  const n = Math.log(m1 / m2) / Math.log(t1 / t2);
-  const f0 = m1 / (n * Math.pow(t1, n));
-  const rho0 = a * f0 * Math.pow(t0, n);
-
-  const xPrime = x - falseEasting;
-  const yPrime = y - falseNorthing;
-  const rho = Math.sign(n) * Math.sqrt(xPrime * xPrime + (rho0 - yPrime) * (rho0 - yPrime));
-  const theta = Math.atan2(xPrime, rho0 - yPrime);
-  const tVal = Math.pow(rho / (a * f0), 1 / n);
-
-  let lat = Math.PI / 2 - 2 * Math.atan(tVal);
-  for (let i = 0; i < 5; i += 1) {
-    const sinLat = Math.sin(lat);
-    lat =
-      Math.PI / 2 -
-      2 *
-        Math.atan(
-          tVal * Math.pow((1 - e * sinLat) / (1 + e * sinLat), e / 2),
-        );
-  }
-  const lon = theta / n + lon0;
-  return [(lon * 180) / Math.PI, (lat * 180) / Math.PI];
-}
-
-function isProjectedCoord(coord) {
-  if (!Array.isArray(coord) || coord.length < 2) return false;
-  const [x, y] = coord;
-  return Math.abs(x) > 180 || Math.abs(y) > 90;
-}
-
-function reprojectPosition(coord) {
-  if (!Array.isArray(coord) || coord.length < 2) return coord;
-  if (!isProjectedCoord(coord)) return [coord[0], coord[1]];
-  return massachusettsStatePlaneToWgs84(coord[0], coord[1]);
-}
-
-function reprojectCoords(coords) {
-  if (!Array.isArray(coords) || coords.length === 0) return coords;
-  if (typeof coords[0] === "number") return reprojectPosition(coords);
-  return coords.map(reprojectCoords);
-}
-
-export function reprojectGeometry(geometry) {
-  if (!geometry?.type || !geometry.coordinates) return geometry;
-  return {
-    ...geometry,
-    coordinates: reprojectCoords(geometry.coordinates),
   };
 }
 

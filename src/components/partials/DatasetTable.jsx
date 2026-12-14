@@ -20,6 +20,7 @@ import {
   mergeVisibleColumnReorder,
   orderColumnKeys,
   reorderList,
+  rowMatchesColumnFilters,
 } from "../../utils/datasetTablePreview";
 
 class DatasetTable extends React.Component {
@@ -402,55 +403,7 @@ class DatasetTable extends React.Component {
     }
 
     if (columnFilters.length > 0) {
-      allRows = allRows.filter(row => {
-        const filterResults = [];
-        columnFilters.forEach(filter => {
-          const columnValue = row[filter.column.name];
-          if (filter.filterType === 'contains') {
-            if (columnValue === null || columnValue === undefined) {
-              filterResults.push(false);
-            } else {
-              const asString = columnValue.toString();
-              filterResults.push(asString.includes(filter.textValue.toString()));
-            }
-          } else if (filter.filterType === 'is') {
-            if (columnValue === null || columnValue === undefined) {
-              filterResults.push(false);
-            } else {
-              const asString = columnValue.toString();
-              filterResults.push(asString === filter.textValue.toString());
-            }
-          } else if (filter.filterType === 'greaterThan') {
-            if (columnValue === null || columnValue === undefined) {
-              filterResults.push(false);
-            } else {
-              filterResults.push(columnValue > filter.textValue);
-            }
-          } else if (filter.filterType === 'lessThan') {
-            if (columnValue === null || columnValue === undefined) {
-              filterResults.push(false);
-            } else {
-              filterResults.push(columnValue < filter.textValue);
-            }
-          } else if (filter.filterType === 'equals') {
-            if (columnValue === null || columnValue === undefined) {
-              filterResults.push(false);
-            } else {
-              filterResults.push(Math.abs(columnValue - filter.textValue) < 0.005);
-            }
-          } else if (filter.filterType === 'isEmpty') {
-            filterResults.push(columnValue === null || columnValue === undefined || columnValue === '');
-          } else if (filter.filterType === 'isNotEmpty') {
-            filterResults.push(columnValue == 0 || !!columnValue);
-          }
-        });
-
-        if (filterJoinType === 'AND') {
-          return filterResults.every(bool => bool === true);
-        } else {
-          return filterResults.some(bool => bool === true);
-        }
-      });
+      allRows = allRows.filter((row) => rowMatchesColumnFilters(row, columnFilters, filterJoinType));
     }
 
     const defaultMunicipalitySortColumn = this.getDefaultMunicipalitySortColumn(allRows, geographyColumn);

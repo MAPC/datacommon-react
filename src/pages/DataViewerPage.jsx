@@ -792,6 +792,7 @@ class DataViewerClass extends React.Component {
               selectedGeographies={this.state.selectedGeographies}
               availableGeographies={this.state.availableGeographies}
               columnFilters={this.state.columnFilters}
+              filterJoinType={this.state.filterJoinType}
               geographyType={this.state.geographyType}
               mapVariable={this.state.mapVariable}
               onMapVariableChange={this.onMapVariableChange}
