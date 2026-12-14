@@ -1,5 +1,6 @@
 import locations from "../constants/locations";
-import { parseWktPoint, reprojectGeometry } from "./datasetMapPreview";
+import { parseWktPoint } from "./datasetMapPreview";
+import { reprojectGeometry } from "./projection";
 
 export const MHC_FEATURE_SERVER_BASE =
   "https://services1.arcgis.com/hGdibHYSPO59RG1h/ArcGIS/rest/services/MHC_Inventory_GDB/FeatureServer";

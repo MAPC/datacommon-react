@@ -13,8 +13,10 @@ import {
   MAP_COLOR_SCHEMES,
   MAP_VIEW_GEOGRAPHY_TYPES,
   buildChoroplethScale,
+  buildMapGeographyKeySet,
   buildValueByGeography,
   buildValueByGeographyFromFeatures,
+  featureMatchesMapColumnFilters,
   enrichBoundariesWithValues,
   fetchDatasetGeometry,
   fetchGisBoundaryLayer,
@@ -333,6 +335,15 @@ function polygonGeometryFilter() {
   return ["match", ["geometry-type"], ["Polygon", "MultiPolygon"], true, false];
 }
 
+function visibleChoroplethFilter(geometryFilter) {
+  return [
+    "all",
+    geometryFilter,
+    ["!=", ["to-boolean", ["get", "__mapFilterHidden"]], true],
+    ["!=", ["to-boolean", ["get", "__mapAwaitingDimension"]], true],
+  ];
+}
+
 function selectedKeyFilter(selectedFeatureKey) {
   return selectedFeatureKey != null && selectedFeatureKey !== ""
     ? ["==", ["to-string", ["get", "__mapKey"]], String(selectedFeatureKey)]
@@ -378,6 +389,7 @@ function DatasetMapPreview({
   selectedGeographies = [],
   availableGeographies = [],
   columnFilters = [],
+  filterJoinType = "AND",
   geographyType = null,
   mapVariable = null,
   onMapVariableChange,
@@ -484,6 +496,7 @@ function DatasetMapPreview({
         selectedGeographies,
         availableGeographies,
         columnFilters,
+        filterJoinType,
       }),
     [
       rows,
@@ -493,6 +506,7 @@ function DatasetMapPreview({
       selectedGeographies,
       availableGeographies,
       columnFilters,
+      filterJoinType,
     ],
   );
 
@@ -934,6 +948,42 @@ function DatasetMapPreview({
     });
   }, [baseGeojson, geographicFrame, mapcRegionIndex, subregionIndex, municipalityIndex]);
 
+  const dimensionSelectionsForColor = needsDimensionPicker && dimensionsReady ? dimensionSelections : null;
+  const rowsForPlaceMembership = dimensionSelectionsForColor ? choroplethRows : filteredRows;
+
+  const filteredGeographyKeys = useMemo(
+    () => buildMapGeographyKeySet(rowsForPlaceMembership, geographyType),
+    [rowsForPlaceMembership, geographyType],
+  );
+
+  const filteredGeometryFeatures = useMemo(() => {
+    const features = framedBaseGeojson?.features || [];
+    if (!columnFilters?.length && !dimensionSelectionsForColor) return features;
+    return features.filter((feature) =>
+      featureMatchesMapColumnFilters(
+        feature,
+        columnFilters,
+        filterJoinType,
+        filteredGeographyKeys,
+        geographyType,
+        {
+          yearColumn: queryYearColumn,
+          selectedYears,
+          dimensionSelections: dimensionSelectionsForColor,
+        },
+      ),
+    );
+  }, [
+    framedBaseGeojson,
+    columnFilters,
+    filterJoinType,
+    filteredGeographyKeys,
+    geographyType,
+    queryYearColumn,
+    selectedYears,
+    dimensionSelectionsForColor,
+  ]);
+
   const tractBoundaryLabel = useMemo(() => {
     if (isBoundariesDataset) return null;
 
@@ -966,11 +1016,15 @@ function DatasetMapPreview({
       // Geometry API has the full selected year (not the 15k table preview).
       if (geometryReadyForSelectedYear) {
         const fromFeatures = buildValueByGeographyFromFeatures({
-          features: framedBaseGeojson?.features || [],
+          features: filteredGeometryFeatures,
           valueColumn: activeVariable,
           geographyType,
           selections: dimensionSelections,
           valueKind: mapValueKind,
+          columnFilters,
+          filterJoinType,
+          yearColumn: queryYearColumn,
+          selectedYears,
         });
         if (fromFeatures.size) return fromFeatures;
       }
@@ -989,10 +1043,14 @@ function DatasetMapPreview({
     // and are not subject to the browser's 15k-row preview limit.
     if (geometryReadyForSelectedYear) {
       const fromFeatures = buildValueByGeographyFromFeatures({
-        features: framedBaseGeojson?.features || [],
+        features: filteredGeometryFeatures,
         valueColumn: activeVariable,
         geographyType,
         valueKind: mapValueKind,
+        columnFilters,
+        filterJoinType,
+        yearColumn: queryYearColumn,
+        selectedYears,
       });
       if (fromFeatures.size) return fromFeatures;
     }
@@ -1017,10 +1075,20 @@ function DatasetMapPreview({
     queryYearColumn,
     geographyType,
     mapValueKind,
-    apiBoundaryGeojson,
-    framedBaseGeojson,
+    filteredGeometryFeatures,
     geometryReadyForSelectedYear,
+    columnFilters,
+    filterJoinType,
+    selectedYears,
   ]);
+
+  // #region agent log
+  useEffect(() => {
+    const values = [...valueByGeography.values()];
+    const unique = [...new Set(values.map((value) => String(value)))];
+    fetch('http://127.0.0.1:7409/ingest/58c56e26-075b-4fb7-bb80-86f235efee2a',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'1b40ea'},body:JSON.stringify({sessionId:'1b40ea',runId:'pre-fix',hypothesisId:'H1-H4',location:'DatasetMapPreview.jsx:valueByGeography',message:'choropleth variable summary',data:{table,activeVariable,mapValueKind,mappable:mappableColumns.map((column)=>column.name),dimensions:extraDimensions.dimensions.map((dimension)=>dimension.name),dimensionsReady,boundariesLoading,boundariesError,featureCount:filteredGeometryFeatures?.length??null,valueCount:valueByGeography.size,uniqueValueCount:unique.length,uniqueSample:unique.slice(0,6)},timestamp:Date.now()})}).catch(()=>{});
+  }, [table, activeVariable, mapValueKind, mappableColumns, extraDimensions, dimensionsReady, boundariesLoading, boundariesError, filteredGeometryFeatures, valueByGeography]);
+  // #endregion
 
   const moeByGeography = useMemo(() => {
     if (!marginColumn) return null;
@@ -1029,10 +1097,14 @@ function DatasetMapPreview({
       if (!dimensionsReady) return null;
       if (geometryReadyForSelectedYear) {
         const fromFeatures = buildValueByGeographyFromFeatures({
-          features: framedBaseGeojson?.features || [],
+          features: filteredGeometryFeatures,
           valueColumn: marginColumn,
           geographyType,
           selections: dimensionSelections,
+          columnFilters,
+          filterJoinType,
+          yearColumn: queryYearColumn,
+          selectedYears,
         });
         if (fromFeatures.size) return fromFeatures;
       }
@@ -1048,9 +1120,13 @@ function DatasetMapPreview({
 
     if (geometryReadyForSelectedYear) {
       const fromFeatures = buildValueByGeographyFromFeatures({
-        features: framedBaseGeojson?.features || [],
+        features: filteredGeometryFeatures,
         valueColumn: marginColumn,
         geographyType,
+        columnFilters,
+        filterJoinType,
+        yearColumn: queryYearColumn,
+        selectedYears,
       });
       if (fromFeatures.size) return fromFeatures;
     }
@@ -1069,13 +1145,15 @@ function DatasetMapPreview({
     dimensionsReady,
     dimensionSelections,
     choroplethRows,
-    apiBoundaryGeojson,
-    framedBaseGeojson,
+    filteredGeometryFeatures,
     geographyType,
     geographyColumn,
     filteredRows,
     queryYearColumn,
     geometryReadyForSelectedYear,
+    columnFilters,
+    filterJoinType,
+    selectedYears,
   ]);
 
   // Legend classes come from the features inside the current frame, so switching
@@ -1113,21 +1191,50 @@ function DatasetMapPreview({
   }, [framedValues, activeVariableUnit, boundaryLayerLabel, isBoundariesDataset, mapValueKind, categoryLabels, mapColumnValues, colorScheme]);
 
   const paintedGeojson = useMemo(() => {
-    if (!framedBaseGeojson) return { type: "FeatureCollection", features: [] };
+    // Places with no remaining row and places whose color value is empty both
+    // stay in the fill layer. Missing values are painted grey No data.
+    if (!framedBaseGeojson?.features?.length) return { type: "FeatureCollection", features: [] };
+    const awaitingDimension = Boolean(needsDimensionPicker && !dimensionsReady);
+    const baseGeojson = awaitingDimension
+      ? {
+          ...framedBaseGeojson,
+          features: framedBaseGeojson.features.map((feature) => ({
+            ...feature,
+            properties: {
+              ...feature.properties,
+              __mapAwaitingDimension: true,
+            },
+          })),
+        }
+      : framedBaseGeojson;
     return enrichBoundariesWithValues({
-      baseGeojson: framedBaseGeojson,
+      baseGeojson,
       valueByGeography,
       moeByGeography,
       geographyType,
       colorForValue,
       valueKind: mapValueKind,
     });
-  }, [framedBaseGeojson, valueByGeography, moeByGeography, geographyType, colorForValue, mapValueKind]);
+  }, [
+    needsDimensionPicker,
+    dimensionsReady,
+    framedBaseGeojson,
+    valueByGeography,
+    moeByGeography,
+    geographyType,
+    colorForValue,
+    mapValueKind,
+  ]);
 
-  const drawnLegend = useMemo(
-    () => filterLegendToDrawnFeatures(legend, paintedGeojson.features),
-    [legend, paintedGeojson],
-  );
+  const drawnLegend = useMemo(() => {
+    if (needsDimensionPicker && !dimensionsReady) {
+      return legend.filter((item) => !item.isNoData && item.label !== "No data");
+    }
+    const drawnFeatures = paintedGeojson.features.filter(
+      (feature) => !feature?.properties?.__mapAwaitingDimension,
+    );
+    return filterLegendToDrawnFeatures(legend, drawnFeatures);
+  }, [legend, paintedGeojson, needsDimensionPicker, dimensionsReady]);
 
   useEffect(() => {
     if (!mapContainerRef.current || mapRef.current) return undefined;
@@ -1168,7 +1275,7 @@ function DatasetMapPreview({
         id: FILL_LAYER_ID,
         type: "fill",
         source: SOURCE_ID,
-        filter: polygonGeometryFilter(),
+        filter: visibleChoroplethFilter(polygonGeometryFilter()),
         paint: {
           "fill-color": ["coalesce", ["get", "__mapColor"], "#E0E0E0"],
           "fill-opacity": 0.92,
@@ -1191,7 +1298,7 @@ function DatasetMapPreview({
         id: CIRCLE_LAYER_ID,
         type: "circle",
         source: SOURCE_ID,
-        filter: ["==", ["geometry-type"], "Point"],
+        filter: visibleChoroplethFilter(["==", ["geometry-type"], "Point"]),
         paint: {
           "circle-color": ["coalesce", ["get", "__mapColor"], "#E0E0E0"],
           "circle-radius": 7,
@@ -1209,7 +1316,7 @@ function DatasetMapPreview({
           "fill-color": ["coalesce", ["get", "__mapColor"], "#E0E0E0"],
           "fill-opacity": 0.94,
         },
-        filter: ["all", polygonGeometryFilter(), ["==", ["get", "__mapKey"], "__none__"]],
+        filter: ["all", visibleChoroplethFilter(polygonGeometryFilter()), ["==", ["get", "__mapKey"], "__none__"]],
       });
 
       map.addLayer({
@@ -1223,7 +1330,7 @@ function DatasetMapPreview({
         },
         filter: [
           "all",
-          polygonGeometryFilter(),
+          visibleChoroplethFilter(polygonGeometryFilter()),
           ["==", ["get", "__mapKey"], "__none__"],
         ],
       });
@@ -1240,7 +1347,7 @@ function DatasetMapPreview({
         },
         filter: [
           "all",
-          ["==", ["geometry-type"], "Point"],
+          visibleChoroplethFilter(["==", ["geometry-type"], "Point"]),
           ["==", ["get", "__mapKey"], "__none__"],
         ],
       });
@@ -1528,17 +1635,17 @@ function DatasetMapPreview({
     // highlight every feature whose __mapKey is missing/empty.
     const keyFilter = selectedKeyFilter(selectedFeatureKey);
     if (map.getLayer(SELECTED_FILL_LAYER_ID)) {
-      map.setFilter(SELECTED_FILL_LAYER_ID, ["all", polygonGeometryFilter(), keyFilter]);
+      map.setFilter(SELECTED_FILL_LAYER_ID, ["all", visibleChoroplethFilter(polygonGeometryFilter()), keyFilter]);
     }
     map.setFilter(SELECTED_LINE_LAYER_ID, [
       "all",
-      polygonGeometryFilter(),
+      visibleChoroplethFilter(polygonGeometryFilter()),
       keyFilter,
     ]);
     if (map.getLayer(SELECTED_CIRCLE_LAYER_ID)) {
       map.setFilter(SELECTED_CIRCLE_LAYER_ID, [
         "all",
-        ["==", ["geometry-type"], "Point"],
+        visibleChoroplethFilter(["==", ["geometry-type"], "Point"]),
         keyFilter,
       ]);
     }
@@ -1708,11 +1815,16 @@ function DatasetMapPreview({
 
   const rankingRows = useMemo(
     () =>
-      buildRankingRows(paintedGeojson.features, {
-        geographyType,
-        geometryJoinKey,
-        marginColumn,
-      }),
+      buildRankingRows(
+        paintedGeojson.features.filter(
+          (feature) => !feature?.properties?.__mapFilterHidden && !feature?.properties?.__mapAwaitingDimension,
+        ),
+        {
+          geographyType,
+          geometryJoinKey,
+          marginColumn,
+        },
+      ),
     [paintedGeojson, geographyType, geometryJoinKey, marginColumn],
   );
   const rankingHasMoe = rankingRows.some((row) => row.marginOfError != null);
@@ -2440,6 +2552,7 @@ DatasetMapPreview.propTypes = {
   selectedGeographies: PropTypes.arrayOf(PropTypes.oneOfType([PropTypes.string, PropTypes.number])),
   availableGeographies: PropTypes.arrayOf(PropTypes.oneOfType([PropTypes.string, PropTypes.number])),
   columnFilters: PropTypes.arrayOf(PropTypes.object),
+  filterJoinType: PropTypes.oneOf(["AND", "OR"]),
   geographyType: PropTypes.oneOf([
     MAP_VIEW_GEOGRAPHY_TYPES.municipal,
     MAP_VIEW_GEOGRAPHY_TYPES.census_tracts,

@@ -219,3 +219,48 @@ export function reorderList(list, fromIndex, toIndex) {
   next.splice(toIndex, 0, item);
   return next;
 }
+
+function columnFilterMatches(row, filter) {
+  const columnValue = row[filter.column.name];
+  if (filter.filterType === "contains") {
+    if (columnValue === null || columnValue === undefined) return false;
+    return columnValue.toString().includes(filter.textValue.toString());
+  }
+  if (filter.filterType === "is") {
+    if (columnValue === null || columnValue === undefined) return false;
+    return columnValue.toString() === filter.textValue.toString();
+  }
+  if (filter.filterType === "greaterThan") {
+    if (columnValue === null || columnValue === undefined) return false;
+    return columnValue > filter.textValue;
+  }
+  if (filter.filterType === "lessThan") {
+    if (columnValue === null || columnValue === undefined) return false;
+    return columnValue < filter.textValue;
+  }
+  if (filter.filterType === "equals") {
+    if (columnValue === null || columnValue === undefined) return false;
+    return Math.abs(columnValue - filter.textValue) < 0.005;
+  }
+  if (filter.filterType === "isEmpty") {
+    return columnValue === null || columnValue === undefined || columnValue === "";
+  }
+  if (filter.filterType === "isNotEmpty") {
+    return columnValue == 0 || !!columnValue;
+  }
+  return null;
+}
+
+/** Same column-filter rules as the dataset table. Empty filters match every row. */
+export function rowMatchesColumnFilters(row, columnFilters = [], filterJoinType = "AND") {
+  if (!columnFilters?.length) return true;
+  const filterResults = [];
+  columnFilters.forEach((filter) => {
+    const matched = columnFilterMatches(row, filter);
+    if (matched !== null) filterResults.push(matched);
+  });
+  if (filterJoinType === "AND") {
+    return filterResults.every((bool) => bool === true);
+  }
+  return filterResults.some((bool) => bool === true);
+}
