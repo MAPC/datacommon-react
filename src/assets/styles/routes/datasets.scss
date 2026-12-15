@@ -2758,7 +2758,8 @@
     }
   }
 
-  .dataset-map-preview__detail-empty {
+  .dataset-map-preview__detail-empty,
+  .dataset-map-preview__detail-excluded {
     margin: 0;
     font-size: $font_size-xsmall;
     color: $color_font-medium--dark;

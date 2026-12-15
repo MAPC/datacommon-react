@@ -2365,7 +2365,6 @@ export async function fetchNativeBoundaryGeojson(params = {}) {
     if (!features.length) {
       throw new Error(`No geometries returned for ${schema}.${table}`);
     }
-
     return {
       featureCollection: { type: "FeatureCollection", features },
       joinKey: idColumn,
