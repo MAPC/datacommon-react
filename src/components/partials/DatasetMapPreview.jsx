@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import PropTypes from "prop-types";
 import { useDispatch, useSelector } from "react-redux";
@@ -21,7 +21,7 @@ import {
   fetchDatasetGeometry,
   fetchGisBoundaryLayer,
   fetchNativeBoundaryGeojson,
-  filterRowsForMapPreview,
+  filterRowsForMapPreview, 
   filterRowsByMapDimensions,
   detectMapExtraDimensions,
   areMapDimensionsSelected,
@@ -139,6 +139,13 @@ function formatLegendFilterLine(items = []) {
     .join(", ");
 }
 
+const tabularFilterExcludedMessage = "This area is excluded by the current filters.";
+
+function isMapFilterExcluded(props) {
+  const flag = props?.__mapFilterExcluded;
+  return flag === true || flag === "true";
+}
+
 function buildFeatureDetails(props, {
   mapYear,
   geographyType,
@@ -147,7 +154,8 @@ function buildFeatureDetails(props, {
   extraDimensionLabels = [],
 } = {}) {
   if (!props) return null;
-  const rawValue = props.__mapValue;
+  const filterExcluded = isMapFilterExcluded(props);
+  const rawValue = filterExcluded ? null : props.__mapValue;
   const value =
     rawValue == null || rawValue === ""
       ? null
@@ -196,7 +204,7 @@ function buildFeatureDetails(props, {
   }
 
   let marginOfError = null;
-  if (marginColumn) {
+  if (marginColumn && !filterExcluded) {
     const rawMoe =
       props.__mapMoe ??
       props[marginColumn] ??
@@ -212,6 +220,7 @@ function buildFeatureDetails(props, {
     year: mapYear != null ? String(mapYear) : null,
     tractBoundary,
     extraDimensionLabels,
+    filterExcluded,
   };
 }
 
@@ -323,7 +332,11 @@ function featureDetailsToPopupHtml(details, {
       `<div class="dataset-map-preview__hover-tooltip-row dataset-map-preview__hover-tooltip-row--stacked"><strong>${escapeHtml(item.label)}</strong><span>${escapeHtml(item.value)}</span></div>`,
     );
   });
-  if (activeVariableLabel) {
+  if (details.filterExcluded) {
+    rows.push(
+      `<div class="dataset-map-preview__hover-tooltip-row"><span>${escapeHtml(tabularFilterExcludedMessage)}</span></div>`,
+    );
+  } else if (activeVariableLabel) {
     rows.push(
       `<div class="dataset-map-preview__hover-tooltip-row dataset-map-preview__hover-tooltip-row--metric"><strong>${escapeHtml(activeVariableLabel)}</strong> <span>${escapeHtml(valueText)}${escapeHtml(moeText)}</span></div>`,
     );
@@ -416,6 +429,11 @@ function DatasetMapPreview({
   const subregionData = useSelector(selectSubregionData);
   const subregionsLoading = useSelector(selectSubregionLoading);
   const mapContainerRef = useRef(null);
+  const [mapContainerNode, setMapContainerNode] = useState(null);
+  const attachMapContainer = useCallback((node) => {
+    mapContainerRef.current = node;
+    setMapContainerNode(node);
+  }, []);
   const mapRef = useRef(null);
   const [mapReady, setMapReady] = useState(false);
   const [apiBoundaryGeojson, setApiBoundaryGeojson] = useState(null);
@@ -956,6 +974,41 @@ function DatasetMapPreview({
     [rowsForPlaceMembership, geographyType],
   );
 
+  // Places that still match the table column filters, before the map category
+  // picker is applied. The exclusion message uses this set only.
+  const tabularFilterGeographyKeys = useMemo(
+    () => buildMapGeographyKeySet(filteredRows, geographyType),
+    [filteredRows, geographyType],
+  );
+  const tabularIncludedFeatures = useMemo(() => {
+    const features = framedBaseGeojson?.features || [];
+    if (!columnFilters?.length) return null;
+    return new Set(
+      features.filter((feature) =>
+        featureMatchesMapColumnFilters(
+          feature,
+          columnFilters,
+          filterJoinType,
+          tabularFilterGeographyKeys,
+          geographyType,
+          {
+            yearColumn: queryYearColumn,
+            selectedYears,
+            dimensionSelections: null,
+          },
+        ),
+      ),
+    );
+  }, [
+    framedBaseGeojson,
+    columnFilters,
+    filterJoinType,
+    tabularFilterGeographyKeys,
+    geographyType,
+    queryYearColumn,
+    selectedYears,
+  ]);
+
   const filteredGeometryFeatures = useMemo(() => {
     const features = framedBaseGeojson?.features || [];
     if (!columnFilters?.length && !dimensionSelectionsForColor) return features;
@@ -1082,13 +1135,7 @@ function DatasetMapPreview({
     selectedYears,
   ]);
 
-  // #region agent log
-  useEffect(() => {
-    const values = [...valueByGeography.values()];
-    const unique = [...new Set(values.map((value) => String(value)))];
-    fetch('http://127.0.0.1:7409/ingest/58c56e26-075b-4fb7-bb80-86f235efee2a',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'1b40ea'},body:JSON.stringify({sessionId:'1b40ea',runId:'pre-fix',hypothesisId:'H1-H4',location:'DatasetMapPreview.jsx:valueByGeography',message:'choropleth variable summary',data:{table,activeVariable,mapValueKind,mappable:mappableColumns.map((column)=>column.name),dimensions:extraDimensions.dimensions.map((dimension)=>dimension.name),dimensionsReady,boundariesLoading,boundariesError,featureCount:filteredGeometryFeatures?.length??null,valueCount:valueByGeography.size,uniqueValueCount:unique.length,uniqueSample:unique.slice(0,6)},timestamp:Date.now()})}).catch(()=>{});
-  }, [table, activeVariable, mapValueKind, mappableColumns, extraDimensions, dimensionsReady, boundariesLoading, boundariesError, filteredGeometryFeatures, valueByGeography]);
-  // #endregion
+  
 
   const moeByGeography = useMemo(() => {
     if (!marginColumn) return null;
@@ -1193,20 +1240,26 @@ function DatasetMapPreview({
   const paintedGeojson = useMemo(() => {
     // Places with no remaining row and places whose color value is empty both
     // stay in the fill layer. Missing values are painted grey No data.
+    // Only places dropped by a tabular column filter are flagged, so the
+    // details panel shows the exclusion message instead of an unfiltered value.
+    // A map category selection greys out unmatched places without that message.
     if (!framedBaseGeojson?.features?.length) return { type: "FeatureCollection", features: [] };
     const awaitingDimension = Boolean(needsDimensionPicker && !dimensionsReady);
-    const baseGeojson = awaitingDimension
-      ? {
-          ...framedBaseGeojson,
-          features: framedBaseGeojson.features.map((feature) => ({
-            ...feature,
-            properties: {
-              ...feature.properties,
-              __mapAwaitingDimension: true,
-            },
-          })),
-        }
-      : framedBaseGeojson;
+    const baseGeojson = {
+      ...framedBaseGeojson,
+      features: framedBaseGeojson.features.map((feature) => {
+        const filterExcluded = Boolean(tabularIncludedFeatures) && !tabularIncludedFeatures.has(feature);
+        if (!awaitingDimension && !filterExcluded) return feature;
+        return {
+          ...feature,
+          properties: {
+            ...feature.properties,
+            ...(awaitingDimension ? { __mapAwaitingDimension: true } : {}),
+            ...(filterExcluded ? { __mapFilterExcluded: true } : {}),
+          },
+        };
+      }),
+    };
     return enrichBoundariesWithValues({
       baseGeojson,
       valueByGeography,
@@ -1219,6 +1272,7 @@ function DatasetMapPreview({
     needsDimensionPicker,
     dimensionsReady,
     framedBaseGeojson,
+    tabularIncludedFeatures,
     valueByGeography,
     moeByGeography,
     geographyType,
@@ -1236,11 +1290,14 @@ function DatasetMapPreview({
     return filterLegendToDrawnFeatures(legend, drawnFeatures);
   }, [legend, paintedGeojson, needsDimensionPicker, dimensionsReady]);
 
+ 
+
   useEffect(() => {
-    if (!mapContainerRef.current || mapRef.current) return undefined;
+
+    if (!mapContainerNode || mapRef.current) return undefined;
 
     const map = new mapboxgl.Map({
-      container: mapContainerRef.current,
+      container: mapContainerNode,
       style: MAP_CONFIG.style,
       dragRotate: true,
       touchPitch: false,
@@ -1260,10 +1317,12 @@ function DatasetMapPreview({
     );
 
     // data-map-ready lets image/PDF exports wait until tiles and layers have rendered.
-    const mapContainer = mapContainerRef.current;
+    const mapContainer = mapContainerNode;
     mapContainer.setAttribute("data-map-ready", "false");
     map.on("dataloading", () => mapContainer.setAttribute("data-map-ready", "false"));
     map.on("idle", () => mapContainer.setAttribute("data-map-ready", "true"));
+
+  
 
     map.on("load", () => {
       map.addSource(SOURCE_ID, {
@@ -1454,13 +1513,13 @@ function DatasetMapPreview({
     mapRef.current = map;
 
     const resizeObserver =
-      typeof ResizeObserver !== "undefined" && mapContainerRef.current
+      typeof ResizeObserver !== "undefined" && mapContainerNode
         ? new ResizeObserver(() => {
             map.resize();
           })
         : null;
-    if (resizeObserver && mapContainerRef.current) {
-      resizeObserver.observe(mapContainerRef.current);
+    if (resizeObserver && mapContainerNode) {
+      resizeObserver.observe(mapContainerNode);
     }
 
     return () => {
@@ -1469,9 +1528,10 @@ function DatasetMapPreview({
       mapRef.current = null;
       setMapReady(false);
     };
-    // Mount once; overlay visibility updates via dedicated effects below.
+    // Create the map when the container mounts. Boundary layers can render the
+    // container only after the first paint, once boundary loading has started.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [mapContainerNode]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -1565,11 +1625,19 @@ function DatasetMapPreview({
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady) return;
-    const source = map.getSource(SOURCE_ID);
-    if (source) {
-      source.setData(paintedGeojson);
+    if (!map || !mapReady) {
+      return;
     }
+    const source = map.getSource(SOURCE_ID);
+    let setDataError = null;
+    if (source) {
+      try {
+        source.setData(paintedGeojson);
+      } catch (err) {
+        setDataError = String(err?.message || err);
+      }
+    }
+   
     if (map.getLayer(LINE_LAYER_ID)) {
       map.setPaintProperty(
         LINE_LAYER_ID,
@@ -1958,7 +2026,12 @@ function DatasetMapPreview({
 
   // Don't block the whole map on missing geography while geometry is still loading
   // (older years may be absent from the 15k table preview until the geometry API returns).
-  if (!geographyColumn && !isBoundaryLoading && !apiBoundaryGeojson) {
+  if (
+    geographyType !== MAP_VIEW_GEOGRAPHY_TYPES.boundary &&
+    !geographyColumn &&
+    !isBoundaryLoading &&
+    !apiBoundaryGeojson
+  ) {
     return (
       <div className="dataset-map-preview dataset-map-preview--empty">
         <p>This table does not include a recognizable geography column for mapping.</p>
@@ -2220,24 +2293,28 @@ function DatasetMapPreview({
                 <dd>{item.value}</dd>
               </div>
             ))}
-            <div
-              className={`dataset-map-preview__detail-row dataset-map-preview__detail-row--inline dataset-map-preview__detail-row--metric${
-                mapValueKind === "categorical" || mapValueKind === "binary"
-                  ? " dataset-map-preview__detail-row--category"
-                  : ""
-              }`}
-            >
-              <dt>{activeVariableLabel}</dt>
-              <dd>
-                {formatMapValue(selectedDetails.value, activeVariableUnit, { kind: mapValueKind, categoryLabels })}
-                {selectedDetails.marginOfError != null && (
-                  <span className="dataset-map-preview__detail-metric-moe">
-                    {" "}
-                    ± {formatMapValue(selectedDetails.marginOfError, activeVariableUnit)}
-                  </span>
-                )}
-              </dd>
-            </div>
+            {selectedDetails.filterExcluded ? (
+              <div className="dataset-map-preview__detail-excluded">{tabularFilterExcludedMessage}</div>
+            ) : (
+              <div
+                className={`dataset-map-preview__detail-row dataset-map-preview__detail-row--inline dataset-map-preview__detail-row--metric${
+                  mapValueKind === "categorical" || mapValueKind === "binary"
+                    ? " dataset-map-preview__detail-row--category"
+                    : ""
+                }`}
+              >
+                <dt>{activeVariableLabel}</dt>
+                <dd>
+                  {formatMapValue(selectedDetails.value, activeVariableUnit, { kind: mapValueKind, categoryLabels })}
+                  {selectedDetails.marginOfError != null && (
+                    <span className="dataset-map-preview__detail-metric-moe">
+                      {" "}
+                      ± {formatMapValue(selectedDetails.marginOfError, activeVariableUnit)}
+                    </span>
+                  )}
+                </dd>
+              </div>
+            )}
           </dl>
         )}
         <div className="dataset-map-preview__download-wrap">
@@ -2372,7 +2449,12 @@ function DatasetMapPreview({
                 )}
               </div>
             </div>
-            <div ref={mapContainerRef} className="dataset-map-preview__map" role="img" aria-label={`Choropleth map of ${activeVariableLabel}`} />
+            <div
+              ref={attachMapContainer}
+              className="dataset-map-preview__map"
+              role="img"
+              aria-label={`Choropleth map of ${activeVariableLabel}`}
+            />
             {isBoundaryLoading && (
               <div
                 className="dataset-map-preview__loading"
