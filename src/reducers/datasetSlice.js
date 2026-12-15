@@ -1,8 +1,6 @@
 import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
 
 import locations from "../constants/locations";
-import { getCookie } from "../utils/cookies";
-import { isUserFromMAPC } from "../utils/auth";
 
 const initialState = {
   cache: [],
@@ -14,22 +12,8 @@ const initialState = {
 };
 
 export const fetchDatasets = createAsyncThunk("dataset/fetchDatasets", async () => {
-  // check if the user can view non-active datasets
-  const cookie = getCookie('datacommon_mapc_token');
-  let user;
-  if (cookie) {
-    const loggedInUserResp = await fetch(`${locations.BROWSER_API}/api/users/me`);
-    const userJson = await loggedInUserResp.json();
-    user = userJson.user;
-  }
-
-  let activeFilter = 'filters=active:Y';
-  if (user && isUserFromMAPC(user)) {
-    activeFilter = '';
-  }
-
   const response = await fetch(
-    `${locations.BROWSER_API}?token=${import.meta.env.VITE_MAPC_API_TOKEN}&database=ds&schema=tabular&table=_data_browser&${activeFilter}`,
+    `${locations.BROWSER_API}/datasets/my-datasets`,
   );
   
   if (!response.ok) {
