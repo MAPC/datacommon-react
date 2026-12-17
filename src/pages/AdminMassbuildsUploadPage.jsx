@@ -295,6 +295,19 @@ const AdminMassbuildsUploadPage = () => {
       skipEmptyLines: true,
       dynamicTyping: true,
       complete: (results) => {
+        const hasRows = results.data?.length > 0;
+        if (!hasRows) {
+          setTopLevelError("No rows parsed from file, please ensure uploaded file has the right headers and content in the rows.");
+          return;
+        }
+
+        const firstRow = results.data[0];
+        const missingColumns = REQUIRED_COLUMNS.filter(col => !firstRow[col]);
+        if (missingColumns.length > 0) {
+          setTopLevelError(`Parsed file is missing required columns: ${missingColumns.join(", ")}`);
+          return;
+        }
+
         setParsedRows(results.data);
       },
       error: (err) => {
