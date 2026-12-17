@@ -204,7 +204,7 @@ const AdminMassbuildsUploadPage = () => {
       }
 
       // Check that the status is valid
-      if (!VALID_STATUSES.includes(row.status.toLowerCase())) {
+      if (row.status && !VALID_STATUSES.includes(row.status.toLowerCase())) {
         const statusWarning = `Invalid status. Status must be one of ${VALID_STATUSES.join(", ")}.`;
         if (warnings[idx]) {
           warnings[idx] += `. ${statusWarning}`;
