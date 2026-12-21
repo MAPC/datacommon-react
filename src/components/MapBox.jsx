@@ -117,22 +117,30 @@ class MapBox extends React.Component {
   initializeMap() {
     const { layers, muniPoly, toProfile, fitPadding, focusTowns, ...mapProps } = this.props;
     this.focusTownsKey = this.getFocusTownsKey();
-    this.map = new mapboxgl.Map({
-      container: this.mapContainer,
-      style: MAP_CONFIG.style,
-      dragPan: true,
-      dragRotate: false,
-      ...mapProps,
-    });
+    // Wrap in try/catch to hopefully handle "Failed to initialize WebGL" error.
+    try {
+      this.map = new mapboxgl.Map({
+        container: this.mapContainer,
+        style: MAP_CONFIG.style,
+        dragPan: true,
+        dragRotate: false,
+        ...mapProps,
+      });
 
-    this.fitToState();
+      this.fitToState();
 
-    this.map.addControl(
-      new mapboxgl.NavigationControl(MAP_CONFIG.navigationControl),
-      MAP_CONFIG.navigationControl.position
-    );
+      this.map.addControl(
+        new mapboxgl.NavigationControl(MAP_CONFIG.navigationControl),
+        MAP_CONFIG.navigationControl.position
+      );
 
-    this.map.on("load", () => this.onMapLoad());
+      this.map.on("load", () => this.onMapLoad());
+    } catch (e) {
+      console.error("Error while loading mapbox map: ", e);
+      this.setState({ 
+        error: "Failed to load map, please ensure your browser is updated and 'hardware acceleration' is enabled in the browser settings."
+      });
+    }
   }
 
   onMapLoad() {
@@ -236,6 +244,16 @@ class MapBox extends React.Component {
   };
 
   render() {
+    if (this.state.error) {
+      return (
+        <section className="component MapBox">
+          <div className="map-error-message">
+            {this.state.error}
+          </div>
+        </section>
+      );
+    }
+
     return (
       <section className="component MapBox">
         <div className="map-controls">
