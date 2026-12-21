@@ -2,7 +2,7 @@ import React, { useCallback } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { createSelector } from '@reduxjs/toolkit';
 import CommunitySelectorView from '../components/CommunitySelectorView';
-import { fillPoly, emptyPoly } from '../reducers/municipalitySlice';
+import { fillPoly } from '../reducers/municipalitySlice';
 import colors from '../constants/colors';
 
 // Memoized selectors
