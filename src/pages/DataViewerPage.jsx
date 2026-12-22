@@ -309,7 +309,7 @@ class DataViewerClass extends React.Component {
     const queries = [tableQuery, metadataQuery];
     if (dataset.yearcolumn) {
       const yearQuery = axios.get(
-        `/api/?token=${import.meta.env.VITE_MAPC_API_TOKEN}&distinctColumn=${dataset.yearcolumn}&database=${dataset.db_name}&schema=${dataset.schemaname}&table=${dataset.table_name}&limit=50`,
+        `/api/?token=${import.meta.env.VITE_MAPC_API_TOKEN}&distinctColumn=${dataset.yearcolumn}&database=${dataset.db_name}&schema=${dataset.schemaname}&table=${dataset.table_name}&limit=100`,
       );
       queries.push(yearQuery);
     }
