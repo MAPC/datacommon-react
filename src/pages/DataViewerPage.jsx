@@ -471,7 +471,7 @@ class DataViewerClass extends React.Component {
     this.hasLoaded = false;
   }
 
-  updateSelectedYears(e, year) {
+  updateSelectedYears(year) {
     this.setState((prevState) => {
       // Map choropleth is single-year and must not change table year filters.
       if (prevState.viewMode === "map") {
