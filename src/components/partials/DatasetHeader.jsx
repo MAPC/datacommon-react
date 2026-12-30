@@ -23,27 +23,247 @@ import { buildDataStoryPayload, dataStorySharePath, encodeDataStory } from "../.
 import styled, { keyframes } from "styled-components";
 import FilterPill from "./FilterPill";
 
-const setSelectYears = (availableYears, updateSelectedYears, selectedYears, { singleSelect = false } = {}) => {
-  if (availableYears.length > 0) {
-    const selected = new Set((selectedYears || []).map((year) => String(year)));
-    return (
-      <div className="year-filter">
-        <span>{singleSelect ? "Select Year:" : "Select Years:"}</span>
-        <ul>
-          {availableYears.map((year) => (
-            <li
-              key={year.toString()}
-              onClick={(e) => updateSelectedYears(e, year)}
-              className={selected.has(String(year)) ? "selected" : ""}
-            >
-              {year}
-            </li>
-          ))}
-        </ul>
-      </div>
-    );
+
+const YearSelectDropdown = ({ availableYears = [], selectedYears = [], singleSelect = false, updateSelectedYears }) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const [showAllSelectedTags, setShowAllSelectedTags] = useState(false);
+  const dropdownRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
+        setIsOpen(false);
+      }
+    };
+
+    if (isOpen) {
+      document.addEventListener("mousedown", handleClickOutside);
+    }
+
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, [isOpen]);
+
+  const displayText = useMemo(() => {
+    if (selectedYears.length === 0) {
+      return 'No years selected';
+    } else if (selectedYears.length === availableYears.length) {
+      return `All years (${selectedYears.length})`;
+    } else {
+      return `${selectedYears.length} of ${availableYears.length} years selected`;
+    }
+  }, [selectedYears, availableYears]);
+
+  useEffect(() => {
+    // Reset show all when the dropdown closes
+    if (!isOpen) setShowAllSelectedTags(false);
+  }, [isOpen]);
+
+  // Bail out if there's no available years:
+  if (availableYears.length === 0) {
+    return null;
   }
-  return null;
+
+  return (
+    <div className="column-filter-dropdown" ref={dropdownRef}>
+      <button
+        type="button"
+        className="column-dropdown-button"
+        onClick={() => setIsOpen(!isOpen)}
+        aria-expanded={isOpen}
+        aria-haspopup="true"
+      >
+        <span>{displayText}</span>
+        <span className="dropdown-arrow">{isOpen ? "▲" : "▼"}</span>
+      </button>
+
+      {isOpen && (
+        <div className="column-dropdown-menu column-dropdown-menu--geography">
+          <div className="column-dropdown-header">
+            <span>{displayText}</span>
+            <div className="column-dropdown-bulk-actions" role="group" aria-label="Geography bulk selection">
+              {!singleSelect && <button
+                type="button"
+                className="select-all-button"
+                disabled={selectedYears.length === availableYears.length}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  availableYears.forEach(year => {
+                    if (!selectedYears.includes(year)) {
+                      updateSelectedYears(year);
+                    }
+                  });
+                }}
+              >
+                Select All
+              </button>}
+              {!singleSelect && <button
+                type="button"
+                className="select-all-button column-dropdown-clear-button"
+                disabled={selectedYears.length === 0}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  availableYears.forEach(year => {
+                    if (selectedYears.includes(year)) {
+                      updateSelectedYears(year);
+                    }
+                  });
+                }}
+              >
+                Clear All
+              </button>}
+            </div>
+          </div>
+
+          {selectedYears.length > 0 && (
+            <div style={{ padding: "8px 12px", borderBottom: "1px solid rgba(0, 0, 0, 0.08)" }}>
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: 6,
+                  alignItems: "flex-start",
+                  maxHeight: showAllSelectedTags ? 120 : undefined,
+                  overflowY: showAllSelectedTags ? "auto" : undefined,
+                  paddingRight: showAllSelectedTags ? 6 : undefined,
+                }}
+              >
+                {(() => {
+                  const MAX_TAGS = 5;
+                  const tagsToShow = showAllSelectedTags ? selectedYears : selectedYears.slice(0, MAX_TAGS);
+                  const extraCount = selectedYears.length - tagsToShow.length;
+
+                  return (
+                    <>
+                      {tagsToShow.map((year) => (
+                        <span
+                          key={String(year)}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 6,
+                            padding: "4px 8px",
+                            borderRadius: 999,
+                            background: "rgba(111, 198, 142, 0.18)",
+                            border: "1px solid rgba(111, 198, 142, 0.55)",
+                            fontSize: 11,
+                            color: "#2f6b44",
+                            maxWidth: 160,
+                          }}
+                        >
+                          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {year}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={`Deselect ${year}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              updateSelectedYears(year);
+                            }}
+                            onMouseDown={(e) => e.stopPropagation()}
+                            style={{
+                              width: 16,
+                              height: 16,
+                              borderRadius: 999,
+                              border: "1px solid rgba(47, 107, 68, 0.35)",
+                              background: "rgba(47, 107, 68, 0.06)",
+                              color: "#2f6b44",
+                              cursor: "pointer",
+                              lineHeight: "14px",
+                              padding: 0,
+                              fontSize: 12,
+                              display: "inline-flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                            }}
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+
+                      {extraCount > 0 && (
+                        <span style={{ fontSize: 11, color: "#666" }}>
+                          +{extraCount} more
+                          {"  "}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setShowAllSelectedTags(true);
+                            }}
+                            style={{
+                              marginLeft: 6,
+                              border: "none",
+                              background: "transparent",
+                              padding: 0,
+                              color: "#357ABD",
+                              cursor: "pointer",
+                              fontSize: 11,
+                              textDecoration: "underline",
+                            }}
+                          >
+                            Show all
+                          </button>
+                        </span>
+                      )}
+                      {showAllSelectedTags && selectedYears.length > 12 && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setShowAllSelectedTags(false);
+                          }}
+                          style={{
+                            marginLeft: 8,
+                            border: "none",
+                            background: "transparent",
+                            padding: 0,
+                            color: "#357ABD",
+                            cursor: "pointer",
+                            fontSize: 11,
+                            textDecoration: "underline",
+                          }}
+                        >
+                          Collapse
+                        </button>
+                      )}
+                    </>
+                  );
+                })()}
+              </div>
+
+              {selectedYears.length > 40 && (
+                <div style={{ marginTop: 6, fontSize: 11, color: "#777" }}>
+                  Many years selected. Use search or the list to deselect.
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="column-checkboxes">
+            {availableYears.map((year) => (
+              <label key={String(year)} className="column-checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={selectedYears.includes(year)}
+                  onChange={(e) => {
+                    e.stopPropagation();
+                    updateSelectedYears(year);
+                  }}
+                  className="column-checkbox"
+                />
+                <span>{year}</span>
+              </label>
+              ))
+            }
+          </div>
+        </div>
+      )}
+    </div>
+  );
 };
 
 const GeographyFilter = ({ availableGeographies = [], selectedGeographies = [], updateSelectedGeographies }) => {
@@ -795,12 +1015,16 @@ function DatasetHeader({
   const embedModalAdjustFilters = useMemo(
     () => (
       <>
-        {setSelectYears(availableYears, updateSelectedYears, selectedYears)}
         <div style={{ marginTop: "12px", display: "flex", gap: "12px", flexWrap: "wrap" }}>
           <ColumnSelectorDropdown
             columnKeys={columnKeys}
             updateSelectedColumns={updateSelectedColumns}
             selectedColumns={selectedColumns}
+          />
+          <YearSelectDropdown
+            availableYears={availableYears}
+            selectedYears={selectedYears}
+            updateSelectedYears={updateSelectedYears}
           />
           <GeographyFilter
             availableGeographies={availableGeographies}
@@ -1101,9 +1325,15 @@ function DatasetHeader({
               </li>
               {setUpdatedAt(updatedAt)}
             </ul>
-            {setSelectYears(availableYears, updateSelectedYears, selectedYears, {
-              singleSelect: viewMode === "map",
-            })}
+            {/* Only show the year selection when viewing map, geo / column filtering not available */}
+            {viewMode === "map" && (
+              <YearSelectDropdown
+                availableYears={availableYears}
+                selectedYears={selectedYears}
+                updateSelectedYears={updateSelectedYears}
+                singleSelect={viewMode === 'map'}
+              />
+            )}
             {viewMode !== "map" && (
               <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
                 <ColumnSelectorDropdown
@@ -1115,6 +1345,12 @@ function DatasetHeader({
                   availableGeographies={availableGeographies}
                   selectedGeographies={selectedGeographies}
                   updateSelectedGeographies={updateSelectedGeographies}
+                />
+                <YearSelectDropdown
+                  availableYears={availableYears}
+                  selectedYears={selectedYears}
+                  updateSelectedYears={updateSelectedYears}
+                  singleSelect={viewMode === 'map'}
                 />
               </div>
             )}
